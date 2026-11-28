@@ -8,7 +8,7 @@ import { invitations, messages, runs, systemEvents } from "../db/schema";
 import { runGuard, type GuardResult, type OutKind, CREATOR_KINDS } from "../email/guard";
 import type { Rendered } from "../email/templates";
 import { getTransport, replyAddress, senderIdentity } from "../email/transport";
-import { newId } from "../ids";
+import { monotonicNow, newId } from "../ids";
 import { getEnv } from "../env";
 
 export type RunRow = typeof runs.$inferSelect;
@@ -23,6 +23,8 @@ export interface CreateOutboundArgs {
   rendered: Rendered;
   managerEmails: string[];
   suppressed?: boolean;
+  /** Demo only: the summary copy goes to an address the user typed, even though the run is sandbox. */
+  allowLiveInSandbox?: boolean;
   invitation?: {
     row: Pick<InvRow, "id" | "inviteId" | "creatorEmail" | "standardFee" | "maxFee" | "replyToken" | "lastOurMessageId" | "threadReferences">;
     stateBefore: string;
@@ -66,6 +68,11 @@ export async function createOutbound(tx: Exec, a: CreateOutboundArgs): Promise<C
         }
       : undefined,
   });
+  if (a.allowLiveInSandbox && guard.ok && guard.simulateReason === "simulated (sandbox run)") {
+    guard.simulate = false;
+    guard.simulateReason = null;
+    guard.checks = guard.checks.map((c) => (c.id === 9 ? { ...c, detail: "demo summary copy to the address typed by the user → live" } : c));
+  }
   const { from, domain } = senderIdentity(a.senderName);
   const ourMessageId = `<${newId()}@${domain}>`;
   const headers: Record<string, string> = {};
@@ -99,7 +106,7 @@ export async function createOutbound(tx: Exec, a: CreateOutboundArgs): Promise<C
     statusDetail: guard.ok ? guard.simulateReason : guard.blockedReason,
     error: guard.ok ? null : guard.blockedReason,
     guard,
-    createdAt: new Date(),
+    createdAt: monotonicNow(),
   });
   if (!guard.ok) {
     await tx.insert(systemEvents).values({ id: newId(), kind: "guard_block", ok: false, detail: { messageId: id, kind: a.kind, to: a.to, reason: guard.blockedReason }, createdAt: new Date() });

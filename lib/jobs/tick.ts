@@ -109,6 +109,17 @@ export async function maybeSendSummaries(db: DB, runId: string): Promise<number>
       sent++;
     });
   }
+  if (rc.run.summaryCopyTo && !managers.includes(rc.run.summaryCopyTo)) {
+    const copyTo = rc.run.summaryCopyTo;
+    const rendered = summaryEmail(rows.map(summaryLine));
+    await db.transaction(async (tx) => {
+      const ins = await tx.insert(summaries).values({ id: newId(), runId, managerEmail: copyTo, body: rendered.text, sentAt: new Date() }).onConflictDoNothing().returning({ id: summaries.id });
+      if (!ins.length) return;
+      const res = await createOutbound(tx, { run: rc.run, liveSending: rc.settings.liveSending, senderName: rc.brand.senderName, kind: "summary", to: copyTo, rendered, managerEmails: [...rc.managerEmails, copyTo], allowLiveInSandbox: true });
+      await tx.update(summaries).set({ messageId: res.messageId }).where(eq(summaries.id, ins[0].id));
+      created.push(res.messageId);
+    });
+  }
   const all = await db.select().from(summaries).where(eq(summaries.runId, runId));
   if (managers.every((m) => all.some((s) => s.managerEmail === m))) {
     await db.update(runs).set({ status: "COMPLETE", completedAt: new Date() }).where(and(eq(runs.id, runId), eq(runs.status, "ACTIVE")));

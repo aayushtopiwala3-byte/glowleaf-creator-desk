@@ -1,0 +1,110 @@
+import { desc, eq, sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import { messages, runs } from "@/lib/db/schema";
+import { getHealth, STALE_TICK_MIN } from "@/lib/health";
+import { formatIst, humanDuration } from "@/lib/format";
+import { maybeTick } from "@/lib/jobs/tick";
+import { Badge, Card, Stat } from "@/components/ui";
+
+export const dynamic = "force-dynamic";
+
+function Row({ ok, label, children }: { ok: boolean | null; label: string; children: React.ReactNode }) {
+  return (
+    <tr>
+      <td className="whitespace-nowrap font-medium">{label}</td>
+      <td>{ok === null ? <Badge tone="queued">n/a</Badge> : ok ? <Badge tone="CONFIRMED">ok</Badge> : <Badge tone="failed">attention</Badge>}</td>
+      <td className="text-sm">{children}</td>
+    </tr>
+  );
+}
+
+export default async function HealthPage() {
+  const db = await getDb();
+  await maybeTick(db);
+  const h = await getHealth(db);
+  const perRun = await db.select({ id: runs.id, file: runs.fileName, cost: runs.aiCostUsd, hit: runs.aiCeilingHit }).from(runs).where(sql`${runs.aiCostUsd} > 0`).orderBy(desc(runs.uploadedAt)).limit(10);
+  const unmatched = await db.select().from(messages).where(eq(messages.status, "unmatched")).orderBy(desc(messages.createdAt)).limit(10);
+  const now = Date.now();
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-xl font-semibold">Health</h1>
+        <p className="text-sm text-stone-600">Every external dependency records success or failure here. The app owner owns this page.</p>
+      </div>
+      <Card>
+        <table className="data">
+          <tbody>
+            <Row ok={h.dbOk} label="Database">{h.dbOk ? "Connected" : h.dbError}</Row>
+            <Row ok={!h.tickStale} label="Scheduler">
+              Last scheduled tick: {h.lastScheduledTick ? `${formatIst(h.lastScheduledTick)} (${humanDuration(h.lastScheduledTick.getTime() - now)})` : "never"} · stale after {STALE_TICK_MIN} min · last tick of any kind: {h.lastTick ? `${humanDuration(h.lastTick.getTime() - now)} (${h.lastTickSource})` : "never"}
+            </Row>
+            <Row ok={h.lastWebhookOk} label="Inbound email">
+              Provider <b>{h.provider}</b> · last webhook/poll: {h.lastWebhook ? `${formatIst(h.lastWebhook)} (${humanDuration(h.lastWebhook.getTime() - now)})` : "none yet"} · unmatched inbound: {h.unmatchedInbound}
+            </Row>
+            <Row ok={h.failedSends24h === 0 && h.blockedSends24h === 0} label="Outbound email">
+              Sent today: {h.emailsToday} / {h.emailDailyLimit} · failed (24 h): {h.failedSends24h} · guard-blocked (24 h): {h.blockedSends24h}
+            </Row>
+            <Row ok={h.queuedForAi === 0 && h.ai.rateLimited === 0} label="AI reader">
+              Model <code className="mono">{h.model}</code> · this month: {h.ai.ok} ok, {h.ai.cached} cached, {h.ai.invalid} failed ({h.ai.rateLimited} rate-limited), {h.ai.fallback} rules fallbacks · queued now: {h.queuedForAi}
+            </Row>
+            <Row ok={h.ceilingHitRuns === 0} label="AI cost">
+              Today ${h.aiCostToday.toFixed(4)} · this month ${h.aiCostMonth.toFixed(4)} · per-run ceiling ${h.aiCeilingUsd.toFixed(2)} · runs at ceiling: {h.ceilingHitRuns}
+            </Row>
+            <Row ok={h.envProblems.length === 0} label="Configuration">{h.envProblems.length ? h.envProblems.join(" · ") : "All required environment variables are set for the chosen providers."}</Row>
+          </tbody>
+        </table>
+      </Card>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card title="AI cost per run">
+          {perRun.length === 0 ? (
+            <p className="text-sm text-stone-600">No AI spend recorded yet.</p>
+          ) : (
+            <table className="data">
+              <tbody>
+                {perRun.map((r) => (
+                  <tr key={r.id}>
+                    <td className="text-sm">{r.file}</td>
+                    <td className="text-sm">${r.cost.toFixed(4)}</td>
+                    <td>{r.hit && <Badge tone="failed">ceiling hit</Badge>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+        <Card title="Unmatched inbound emails" subtitle="Never dropped — shown here for a human to look at.">
+          {unmatched.length === 0 ? (
+            <p className="text-sm text-stone-600">None.</p>
+          ) : (
+            <ul className="space-y-1 text-sm">
+              {unmatched.map((m) => (
+                <li key={m.id}>
+                  {formatIst(m.createdAt)} — {m.fromAddr}: “{m.subject}”
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+      <Card title="Recent failures (24 h)">
+        {h.recentErrors.length === 0 ? (
+          <p className="text-sm text-stone-600">No failures recorded.</p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {h.recentErrors.map((e, i) => (
+              <li key={i} className="text-red-800">
+                {formatIst(e.at)} · <b>{e.kind}</b> · <code className="mono">{JSON.stringify(e.detail).slice(0, 300)}</code>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="Emails today" value={`${h.emailsToday}/${h.emailDailyLimit}`} />
+        <Stat label="AI calls (month)" value={h.ai.ok + h.ai.cached + h.ai.invalid} />
+        <Stat label="Unmatched inbound" value={h.unmatchedInbound} tone={h.unmatchedInbound ? "warn" : "default"} />
+        <Stat label="Scheduler" value={h.tickStale ? "stale" : "fresh"} tone={h.tickStale ? "bad" : "good"} />
+      </div>
+    </div>
+  );
+}

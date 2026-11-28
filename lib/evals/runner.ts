@@ -196,7 +196,7 @@ export const FILE_CASES: FileExpect[] = [
 
 export function loadFixture(name: string, files: Record<string, Buffer | string>): Uint8Array {
   if (name === "official_template.xlsx") {
-    const candidates = [path.join(process.cwd(), "fixtures", name), path.join(process.cwd(), "public", "Glowleaf_Input_Template.xlsx")];
+    const candidates = [path.join(/*turbopackIgnore: true*/ process.cwd(), "fixtures", name), path.join(/*turbopackIgnore: true*/ process.cwd(), "public", "Glowleaf_Input_Template.xlsx")];
     for (const p of candidates) if (existsSync(p)) return readFileSync(p);
     throw new Error("official template not found");
   }
@@ -309,6 +309,21 @@ export async function runRunLevelSuite(): Promise<EvalRow[]> {
     rows.push({ group: "Run level", id: "RUN-06", input: "Worst case: fee above max at 29 min → counter → silence (30/30/110 timers)", expected: "NO_RESPONSE and summary sent before 110 min", assertion: "deadline guarantee", severity: "Critical", pass: run.status === "COMPLETE" && sums.length === 1 && inv.finalStatus === "NO_RESPONSE" && sums[0].sentAt.getTime() <= (run.deadlineAt!.getTime() + run.sandboxClockOffsetMin * 60000), detail: `run ${run.status}, ${inv.finalStatus} (${inv.finalReason}), ${sums.length} summary` });
   } catch (e) {
     rows.push({ group: "Run level", id: "RUN-06", input: "Deadline", expected: "summary", assertion: "deadline", severity: "Critical", pass: false, detail: `threw: ${(e as Error).message}` });
+  }
+
+  // Demo campaign plays itself to the planned outcomes.
+  try {
+    const db4 = await evalDb("rules");
+    const { createDemoRun } = await import("../jobs/demo");
+    const res = await createDemoRun(db4);
+    for (let i = 0; i < 48; i++) await advance(db4, res.runId, 0.25);
+    const invs = await db4.select().from(invitations).where(eq(invitations.runId, res.runId)).orderBy(asc(invitations.sheetOrder));
+    const got = invs.map((i) => `${i.inviteId}:${i.finalStatus}${i.finalStatus === "CONFIRMED" ? `:${i.agreedFee}` : ""}`).join(" ");
+    const want = "INV-101:CONFIRMED:10000 INV-102:CONFIRMED:12000 INV-103:CONFIRMED:15000 INV-104:DECLINED INV-105:ESCALATED INV-106:DECLINED INV-107:DECLINED INV-108:NO_RESPONSE";
+    const run = (await db4.select().from(runs).where(eq(runs.id, res.runId)))[0];
+    rows.push({ group: "Run level", id: "DEMO-01", input: "Demo campaign, clock advanced in 15 s steps", expected: want, assertion: "every persona reaches its planned outcome; summary sent", severity: "High", pass: got === want && run.status === "COMPLETE", detail: `${got} · run ${run.status}` });
+  } catch (e) {
+    rows.push({ group: "Run level", id: "DEMO-01", input: "Demo", expected: "planned outcomes", assertion: "runs", severity: "High", pass: false, detail: `threw: ${(e as Error).message}` });
   }
 
   // Toggle matrix.

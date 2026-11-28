@@ -101,7 +101,8 @@ export function toEngineReply(v: Verified, sig: RuleSignals, ctx: ReplyContext):
     clarifyAsk = "fee";
   } else if (r.confidence < 0.6) {
     unclear = true;
-    unclearReason = `reader confidence ${r.confidence.toFixed(2)} is below 0.6`;
+    unclearReason = pushback && firm.length === 0 ? "says the fee is too low but names no number" : `reader confidence ${r.confidence.toFixed(2)} is below 0.6`;
+    if (pushback) clarifyAsk = "fee";
   } else if (firm.length === 0 && !accept && !decline) {
     unclear = true;
     if (pushback) {
