@@ -49,12 +49,21 @@ export async function pollGmail(): Promise<{ emails: PolledEmail[]; markSeen: (u
   const { ImapFlow } = await import("imapflow");
   const { simpleParser } = await import("mailparser");
   const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: c.user, pass: c.pass }, logger: false });
-  await client.connect();
-  const lock = await client.getMailboxLock("INBOX");
+  const step = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      const x = e as { message?: string; responseText?: string; serverResponseCode?: string; authenticationFailed?: boolean; responseStatus?: string };
+      const why = x.authenticationFailed ? "Gmail rejected the login (check GMAIL_USER and the 16-character app password; IMAP must be allowed)" : [x.responseStatus, x.serverResponseCode, x.responseText].filter(Boolean).join(" ") || x.message;
+      throw new Error(`Gmail IMAP ${name} failed: ${why}`);
+    }
+  };
+  await step("login", () => client.connect());
+  const lock = await step("open INBOX", () => client.getMailboxLock("INBOX"));
   const emails: PolledEmail[] = [];
   try {
     const since = new Date(Date.now() - 2 * 86400000);
-    const uids = (await client.search({ seen: false, since }, { uid: true })) || [];
+    const uids = (await step("search", () => client.search({ seen: false, since }, { uid: true }))) || [];
     const wanted: number[] = [];
     if (uids.length) {
       for await (const msg of client.fetch(uids.slice(-50), { envelope: true, uid: true }, { uid: true })) {
@@ -65,7 +74,7 @@ export async function pollGmail(): Promise<{ emails: PolledEmail[]; markSeen: (u
       }
     }
     for (const uid of wanted) {
-      const m = await client.fetchOne(String(uid), { source: true, uid: true }, { uid: true });
+      const m = await step("fetch", () => client.fetchOne(String(uid), { source: true, uid: true }, { uid: true }));
       if (!m || !m.source) continue;
       const parsed = await simpleParser(m.source);
       const headers: Record<string, string> = {};
