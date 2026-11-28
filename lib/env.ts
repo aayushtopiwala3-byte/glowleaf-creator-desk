@@ -54,8 +54,7 @@ export function envProblems(): string[] {
     if (!e.GMAIL_USER) p.push("GMAIL_USER is missing");
     if (!e.GMAIL_APP_PASSWORD) p.push("GMAIL_APP_PASSWORD is missing");
   }
-  if (!e.CRON_SECRET && !(e.QSTASH_CURRENT_SIGNING_KEY && e.QSTASH_NEXT_SIGNING_KEY)) p.push("No scheduler auth (CRON_SECRET or QStash signing keys) — timers only advance on page loads");
-  if (raw.VERCEL && !e.NEXT_PUBLIC_SITE_URL) p.push("NEXT_PUBLIC_SITE_URL is missing — links in emails fall back to the Vercel URL");
+  if (raw.VERCEL && !e.NEXT_PUBLIC_SITE_URL && !raw.VERCEL_PROJECT_PRODUCTION_URL) p.push("NEXT_PUBLIC_SITE_URL is missing — links in emails fall back to the deployment URL");
   return p;
 }
 

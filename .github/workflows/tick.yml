@@ -1,0 +1,17 @@
+# Scheduler (fallback): calls the idempotent tick endpoint every 5 minutes.
+# GitHub may delay scheduled runs; page loads and API reads also tick (piggyback), and the
+# 110-minute deadline sweep guarantees the summary. For tighter timing add a cron-job.org job
+# (every 2 min, POST <site>/api/tick) or QStash (scripts/create-qstash-schedule.ts).
+name: scheduler-tick
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Tick
+        run: |
+          curl -fsS -X POST -H "X-Tick-Source: github-actions" --max-time 90 "${{ vars.SITE_URL || 'https://glowleaf-creator-desk.vercel.app' }}/api/tick" | head -c 600

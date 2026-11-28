@@ -73,7 +73,9 @@ export async function getHealth(db: DB): Promise<Health> {
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const ago24 = new Date(now.getTime() - 86400000);
     const [tick] = await db.select().from(systemEvents).where(inArray(systemEvents.kind, ["tick", "tick_piggyback"])).orderBy(desc(systemEvents.createdAt)).limit(1);
-    const [sched] = await db.select().from(systemEvents).where(eq(systemEvents.kind, "tick")).orderBy(desc(systemEvents.createdAt)).limit(1);
+    // A "scheduled" tick is one from the scheduler (cron / QStash / GitHub Actions), not a manual click.
+    const recentTicks = await db.select().from(systemEvents).where(eq(systemEvents.kind, "tick")).orderBy(desc(systemEvents.createdAt)).limit(25);
+    const sched = recentTicks.find((t) => (t.detail as { source?: string } | null)?.source !== "manual");
     const [hook] = await db.select().from(systemEvents).where(inArray(systemEvents.kind, ["webhook", "inbound_poll"])).orderBy(desc(systemEvents.createdAt)).limit(1);
     base.lastTick = tick?.createdAt ?? null;
     base.lastTickSource = tick ? (tick.kind === "tick" ? ((tick.detail as { source?: string })?.source ?? "scheduler") : "piggyback") : null;
