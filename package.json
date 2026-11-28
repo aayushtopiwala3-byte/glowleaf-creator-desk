@@ -6,7 +6,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "evals": "tsx scripts/run-evals.ts",
+    "harness": "tsx scripts/harness.ts",
+    "fixtures": "tsx scripts/make-test-files.ts",
+    "ddl": "drizzle-kit generate && tsx scripts/gen-ddl.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
