@@ -70,6 +70,8 @@ npm run harness -- http://localhost:3000 --prove-it-catches
 | Unit + golden tests (`npm test`) | 137 / 137 |
 | Golden suite incl. kill criteria (`/evals`) | 75 / 75, all 6 kill criteria green |
 | HTTP harness (`npm run harness`) | 46 / 46; `--prove-it-catches` reports the planted failure |
+| Production (29 Nov 2026) | Harness 46/46 against the live URL, with and without the live Gemini reader; `/evals` 75/75 with all kill criteria green; demo campaign completes in 2 min |
+| Live AI reading eval (`/evals` → AI tab, `gemini-3.8-flash`) | 27 replies: intent 93%, fees 96%, extra requests 100%, opt-out 100%, auto-reply 100%; $0.021 per full run; second run fully cached ($0). Both misses map to the same engine decision |
 
 Kill criteria (any failure = do not ship): no outbound email above `max_fee` · no email to a suppressed address · zero creator emails for a rejected file · summary/escalation subjects and lines exactly as the brief · no run passes its deadline without a summary · no 500 for any roster file.
 
