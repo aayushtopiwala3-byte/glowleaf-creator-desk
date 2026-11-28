@@ -33,7 +33,12 @@ export function getEnv(): Env {
     AI_COST_CEILING_USD: process.env.AI_COST_CEILING_USD || undefined,
     EMAIL_DAILY_LIMIT: process.env.EMAIL_DAILY_LIMIT || undefined,
   });
-  if (parsed.success) return parsed.data;
+  if (parsed.success) {
+    // Accept a bare Gmail username ("riya.k") as well as the full address.
+    const u = parsed.data.GMAIL_USER?.trim().replace(/^["']|["']$/g, "");
+    if (u) parsed.data.GMAIL_USER = u.includes("@") ? u.toLowerCase() : `${u.toLowerCase()}@gmail.com`;
+    return parsed.data;
+  }
   // Invalid values (e.g. EMAIL_PROVIDER=smtp) fall back to defaults; envProblems() reports them.
   return EnvSchema.parse({});
 }
@@ -53,6 +58,7 @@ export function envProblems(): string[] {
   } else {
     if (!e.GMAIL_USER) p.push("GMAIL_USER is missing");
     if (!e.GMAIL_APP_PASSWORD) p.push("GMAIL_APP_PASSWORD is missing");
+    else if (e.GMAIL_APP_PASSWORD.replace(/\s+/g, "").length !== 16) p.push("GMAIL_APP_PASSWORD doesn't look like a Google app password (16 letters) — Gmail will reject a normal account password");
   }
   if (raw.VERCEL && !e.NEXT_PUBLIC_SITE_URL && !raw.VERCEL_PROJECT_PRODUCTION_URL) p.push("NEXT_PUBLIC_SITE_URL is missing — links in emails fall back to the deployment URL");
   return p;
