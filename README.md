@@ -1,6 +1,6 @@
 # Creator Desk — Glowleaf creator outreach, locked in under two hours
 
-**Live app:** _LIVE_URL_ · **Self-test:** _LIVE_URL_/evals · **Health:** _LIVE_URL_/health
+**Live app:** https://glowleaf-creator-desk.vercel.app · **Self-test:** https://glowleaf-creator-desk.vercel.app/evals · **Health:** https://glowleaf-creator-desk.vercel.app/health
 
 The brand manager uploads the campaign's Excel roster once. Creator Desk emails every invited creator, reads their replies, negotiates **strictly inside the approved fee rules**, chases once, escalates only what needs her judgment, and sends her **one** summary when every invitation is confirmed or clearly accounted for — within two hours of the upload.
 
@@ -43,11 +43,11 @@ INV-004 | ESCALATED | -
 **Over HTTP (for scripts):**
 
 ```bash
-curl -s -F "file=@Glowleaf_Input_Template.xlsx" _LIVE_URL_/api/runs          # 201 accepted / 422 rejected
-curl -s _LIVE_URL_/api/runs/<runId>                                          # every invitation's status
-curl -si _LIVE_URL_/api/runs/<runId>/summary                                 # text/plain, X-Summary-Final
+curl -s -F "file=@Glowleaf_Input_Template.xlsx" https://glowleaf-creator-desk.vercel.app/api/runs          # 201 accepted / 422 rejected
+curl -s https://glowleaf-creator-desk.vercel.app/api/runs/<runId>                                          # every invitation's status
+curl -si https://glowleaf-creator-desk.vercel.app/api/runs/<runId>/summary                                 # text/plain, X-Summary-Final
 curl -s -X POST -H "Content-Type: application/json" -d '{"inviteId":"INV-001","body":"I can do it for 12,000"}' \
-  _LIVE_URL_/api/sandbox/runs/<runId>/replies                                # sandbox runs only
+  https://glowleaf-creator-desk.vercel.app/api/sandbox/runs/<runId>/replies                                # sandbox runs only
 ```
 
 Full contract: `/api-docs`. The UI upload form is a plain `<input type="file" name="file">` posting to `/api/runs`, with `data-testid` hooks `upload-input`, `upload-submit`, `upload-result`, `run-status`, `summary-text`.
