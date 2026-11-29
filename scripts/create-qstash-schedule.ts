@@ -15,7 +15,10 @@ import { Client } from "@upstash/qstash";
   4. Save, then check /health shows a fresh "Last scheduled tick".`);
     return;
   }
-  const client = new Client({ token: process.env.QSTASH_TOKEN });
-  const s = await client.schedules.create({ destination, cron: "*/2 * * * *", scheduleId: "creator-desk-tick" });
+  const client = new Client({ token: process.env.QSTASH_TOKEN, ...(process.env.QSTASH_URL ? { baseUrl: process.env.QSTASH_URL } : {}) });
+  // Same scheduleId → re-running updates the schedule instead of creating a duplicate.
+  const s = await client.schedules.create({ destination, cron: "*/2 * * * *", scheduleId: "creator-desk-tick", method: "POST", retries: 2 });
   console.log("Schedule created:", s.scheduleId, "→", destination);
+  const all = await client.schedules.list();
+  for (const x of all) console.log(`  schedule ${x.scheduleId}: ${x.cron} → ${x.destination}${x.isPaused ? " (paused)" : ""}`);
 })();
