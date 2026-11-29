@@ -77,7 +77,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
           <h1 className="font-display text-3xl font-semibold">Messages</h1>
           <p className="mt-1 text-ink-soft">Every conversation with a creator, newest first.</p>
         </div>
-        <Link href={includePractice ? `/messages?filter=${filter}` : `/messages?filter=${filter}&practice=1`} className="text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline" aria-pressed={includePractice}>
+        <Link href={includePractice ? `/messages?filter=${filter}` : `/messages?filter=${filter}&practice=1`} className="text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline">
           {includePractice ? "Hide practice campaigns" : "Show practice campaigns"}
         </Link>
       </div>

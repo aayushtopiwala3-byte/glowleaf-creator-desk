@@ -43,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </a>
         <header className="frost sticky top-0 z-40 border-b border-line">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-            <Link href="/" className="flex items-center gap-2.5" aria-label={`${t.name} Creator Desk — Today`}>
+            <Link href="/" className="flex items-center gap-2.5">
               <span className="grid h-9 w-9 place-items-center rounded-2xl bg-leaf font-display text-sm font-semibold text-white shadow-sm">{t.initials}</span>
               <span className="leading-tight">
                 <span className="block font-display text-[17px] font-semibold text-ink">Creator Desk</span>

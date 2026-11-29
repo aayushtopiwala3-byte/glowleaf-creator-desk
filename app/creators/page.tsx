@@ -23,7 +23,7 @@ export default async function Creators({ searchParams }: { searchParams: Promise
           <h1 className="font-display text-3xl font-semibold">Creators</h1>
           <p className="mt-1 text-ink-soft">Everyone you&apos;ve worked with — how often they say yes, what they usually settle at, and how fast they reply.</p>
         </div>
-        <Link href={includePractice ? `/creators${q ? `?q=${encodeURIComponent(q)}` : ""}` : `/creators?practice=1${q ? `&q=${encodeURIComponent(q)}` : ""}`} className="text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline" aria-pressed={includePractice} data-testid="creators-practice-toggle">
+        <Link href={includePractice ? `/creators${q ? `?q=${encodeURIComponent(q)}` : ""}` : `/creators?practice=1${q ? `&q=${encodeURIComponent(q)}` : ""}`} className="text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline" data-testid="creators-practice-toggle">
           {includePractice ? "Hide practice creators" : "Show practice creators"}
         </Link>
       </div>

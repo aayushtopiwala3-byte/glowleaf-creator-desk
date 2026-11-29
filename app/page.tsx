@@ -82,7 +82,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
             {greet}
           </h1>
         </div>
-        <Link href={includePractice ? "/" : "/?practice=1"} className="text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline" aria-pressed={includePractice}>
+        <Link href={includePractice ? "/" : "/?practice=1"} className="text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline">
           {includePractice ? "Hide practice campaigns" : "Show practice campaigns"}
         </Link>
       </div>

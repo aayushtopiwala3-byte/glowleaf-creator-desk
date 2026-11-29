@@ -142,7 +142,6 @@ export function UploadCard({ withPreview = false, autoOpen = true }: { withPrevi
             name="file"
             accept=".xlsx,.xls"
             data-testid="upload-input"
-            aria-label="Campaign roster (.xlsx)"
             className="mx-auto mt-4 block max-w-full text-sm text-ink-soft file:mr-3 file:rounded-xl file:border-0 file:bg-paper file:px-3 file:py-2 file:text-sm file:font-semibold file:text-ink file:shadow-sm"
             onChange={(e) => {
               const f = e.target.files?.[0];
