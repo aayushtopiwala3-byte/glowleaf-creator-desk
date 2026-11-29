@@ -1,6 +1,6 @@
 // Gmail fallback adapter: SMTP send (app password) + IMAP polling on each tick.
-// Privacy: only messages addressed to our plus-addresses (+inv-…) or carrying an [INV-…] subject
-// are downloaded and marked seen; the rest of the inbox is never touched.
+// Privacy: only messages addressed to our plus-addresses (+inv-…) or whose [subject token] is an open
+// invite ID are downloaded and marked seen; the rest of the inbox is never touched.
 
 import nodemailer from "nodemailer";
 import { getEnv } from "../env";
@@ -44,7 +44,11 @@ export interface PolledEmail extends InboundEmail {
 }
 
 /** Fetch unseen messages for this app. Caller marks them seen after committing. */
-export async function pollGmail(): Promise<{ emails: PolledEmail[]; markSeen: (uids: number[]) => Promise<void>; close: () => Promise<void> }> {
+/**
+ * Fetch unseen messages meant for this app: addressed to one of our plus-addresses (+inv-…), or
+ * with a bracketed subject token that is one of `openInviteIds`. Nothing else is downloaded or marked read.
+ */
+export async function pollGmail(openInviteIds: string[] = []): Promise<{ emails: PolledEmail[]; markSeen: (uids: number[]) => Promise<void>; close: () => Promise<void> }> {
   const c = creds();
   const { ImapFlow } = await import("imapflow");
   const { simpleParser } = await import("mailparser");
@@ -70,7 +74,9 @@ export async function pollGmail(): Promise<{ emails: PolledEmail[]; markSeen: (u
         const env = msg.envelope;
         const addrs = [...(env?.to ?? []), ...(env?.cc ?? [])].map((a) => a.address ?? "");
         const subject = env?.subject ?? "";
-        if (addrs.some((a) => /\+inv-/i.test(a)) || /\[[^\]]+\]/.test(subject)) wanted.push(msg.uid);
+        const ids = new Set(openInviteIds.map((x) => x.toLowerCase()));
+        const tokens = [...subject.matchAll(/\[([^\]\s]+)\]/g)].map((m) => m[1].toLowerCase());
+        if (addrs.some((a) => /\+inv-[a-z0-9-]+\.[a-z0-9]+@/i.test(a)) || tokens.some((t) => ids.has(t))) wanted.push(msg.uid);
       }
     }
     for (const uid of wanted) {

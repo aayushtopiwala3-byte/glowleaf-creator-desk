@@ -151,7 +151,8 @@ async function pollIfDue(db: DB, source: string): Promise<number> {
     .returning({ key: settingsTable.key });
   if (!claim.length) return 0;
   const { pollGmail } = await import("../email/gmail");
-  const p = await pollGmail();
+  const open = await db.selectDistinct({ id: invitations.inviteId }).from(invitations).where(inArray(invitations.state, OPEN));
+  const p = await pollGmail(open.map((o) => o.id));
   let n = 0;
   try {
     const done: number[] = [];

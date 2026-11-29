@@ -102,7 +102,14 @@ export async function getHealth(db: DB): Promise<Health> {
     }
     base.ai.fallback = Number((await db.select({ n: sql<number>`count(*)` }).from(systemEvents).where(and(eq(systemEvents.kind, "ai_fallback"), gte(systemEvents.createdAt, monthStart))))[0]?.n ?? 0);
     base.ceilingHitRuns = Number((await db.select({ n: sql<number>`count(*)` }).from(runs).where(eq(runs.aiCeilingHit, true)))[0]?.n ?? 0);
-    base.recentErrors = (await db.select().from(systemEvents).where(and(eq(systemEvents.ok, false), gte(systemEvents.createdAt, ago24))).orderBy(desc(systemEvents.createdAt)).limit(15)).map((e) => ({ kind: e.kind, at: e.createdAt, detail: e.detail }));
+    base.recentErrors = (await db.select().from(systemEvents).where(and(eq(systemEvents.ok, false), gte(systemEvents.createdAt, ago24))).orderBy(desc(systemEvents.createdAt)).limit(15)).map((e) => {
+      // Public page: drop sender/subject fields of inbound mail.
+      const d = (e.detail ?? {}) as Record<string, unknown>;
+      const { from: _f, subject: _s, ...rest } = d;
+      void _f;
+      void _s;
+      return { kind: e.kind, at: e.createdAt, detail: rest };
+    });
   } catch (e) {
     base.dbOk = false;
     base.dbError = e instanceof Error ? e.message : String(e);

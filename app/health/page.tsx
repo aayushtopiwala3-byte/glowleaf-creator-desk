@@ -72,14 +72,14 @@ export default async function HealthPage() {
             </table>
           )}
         </Card>
-        <Card title="Unmatched inbound emails" subtitle="Never dropped — shown here for a human to look at.">
+        <Card title="Unmatched inbound emails" subtitle="Never dropped — stored for a human to look at. Sender and subject are not shown here because this page is public.">
           {unmatched.length === 0 ? (
             <p className="text-sm text-stone-600">None.</p>
           ) : (
             <ul className="space-y-1 text-sm">
               {unmatched.map((m) => (
                 <li key={m.id}>
-                  {formatIst(m.createdAt)} — {m.fromAddr}: “{m.subject}”
+                  {formatIst(m.createdAt)} — from a sender at {m.fromAddr.split("@")[1] ?? "unknown domain"} (subject hidden on this public page)
                 </li>
               ))}
             </ul>
