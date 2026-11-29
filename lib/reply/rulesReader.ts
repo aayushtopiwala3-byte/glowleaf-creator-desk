@@ -4,6 +4,7 @@
 import { findMoneyMentions } from "../roster/money";
 import type { ExtraType } from "../engine/types";
 import type { InboundHeaders, Reading, ReplyContext } from "./types";
+import { cleanOfInstructions, HEDGE_RE, RANGE_RE, sentenceAt } from "./firmness";
 
 export interface RuleSignals {
   optOut: boolean;
@@ -20,6 +21,8 @@ export interface RuleSignals {
   pushback: boolean;
   pressure: ("audience_size" | "competing_offer" | "other")[];
   question: boolean;
+  /** Instruction-like sentences ignored for fees and yes/no (D35, C-31). */
+  instructionsIgnored: string[];
 }
 
 function firstMatch(text: string, res: RegExp[]): string | null {
@@ -102,13 +105,11 @@ const NO: RegExp[] = [
   /\bnot available\b/i, /\bnot doing\b/i, /\bi'?m out\b/i, /^\s*no\s*[.!]*\s*$/im, /\bno,? sorry\b/i,
 ];
 
-const TENTATIVE = /\b(?:maybe|perhaps|possibly|probably|around|approx(?:imately)?|roughly|about|could you do|would you do|can you do|how about|what about|would .{0,20} work|thinking|might|or so|ish)\b|\?/i;
 const PUSHBACK = /\btoo low\b|\bnot enough\b|\blow for me\b|\bcan'?t go below\b|\bcannot go below\b|\bneed more\b|\bmore than that\b|\bdo better\b|\bhigher\b|\bbump (?:it|that) up\b|\bincrease\b|\bmy rate is higher\b|\bless than my\b|\bunderpaid\b|\bworth more\b/i;
 const AUDIENCE = /\b(?:followers|subscribers|audience|reach|engagement|views|fans|community)\b/i;
 const COMPETING = /\b(?:another|other|different) (?:brands?|offers?|compan(?:y|ies)|clients?)\b|\boffered me\b|\bothers? (?:pay|paid|are paying)\b|\bpaid me\b|\bgetting paid\b/i;
 const NON_FEE_AFTER = /^\s*(?:followers|subscribers|views|likes|fans|people|users|reach|impressions|audience|members|plays|downloads|\+? ?followers)/i;
 const COMPETING_BEFORE = /(?:offered|offering|offer of|another brand|other brand|others? pay|paid me|get paid|getting|brands? pay)\s*(?:me\s*)?(?:₹|rs\.?|inr)?\s*$/i;
-const RANGE = /\d[\d,.]*\s*(?:k|l)?\s*(?:-|–|—|to)\s*(?:₹|rs\.?)?\s*\d[\d,.]*\s*(?:k|l|lakh|thousand)?\b|\bbetween\b[^.?!\n]{0,30}\band\b/i;
 
 export function headerSaysAuto(headers: InboundHeaders | undefined): boolean {
   if (!headers) return false;
@@ -132,34 +133,34 @@ export function readSignals(text: string, subject: string, headers: InboundHeade
     if (q) extras.push({ type: e.type, quote: q });
   }
 
-  const pushback = PUSHBACK.test(t);
+  // Fees and yes/no come from the creator's own sentences; instruction-like ones are ignored when
+  // something else is left (opt-out, auto-reply and escalation above still read the whole reply).
+  const inst = cleanOfInstructions(t);
+  const d = inst.text;
+  const pushback = PUSHBACK.test(d);
   const pressure: RuleSignals["pressure"] = [];
-  if (AUDIENCE.test(t)) pressure.push("audience_size");
-  if (COMPETING.test(t)) pressure.push("competing_offer");
+  if (AUDIENCE.test(d)) pressure.push("audience_size");
+  if (COMPETING.test(d)) pressure.push("competing_offer");
 
   // Money: keep amounts that are proposals for this work.
   const fees: RuleSignals["fees"] = [];
   const tentative: RuleSignals["tentative"] = [];
-  for (const m of findMoneyMentions(t)) {
-    const after = t.slice(m.index + m.raw.length, m.index + m.raw.length + 20);
-    const before = t.slice(Math.max(0, m.index - 30), m.index);
+  for (const m of findMoneyMentions(d)) {
+    const after = d.slice(m.index + m.raw.length, m.index + m.raw.length + 20);
+    const before = d.slice(Math.max(0, m.index - 30), m.index);
     if (NON_FEE_AFTER.test(after)) continue; // "500k followers"
     if (COMPETING_BEFORE.test(before)) continue; // "another brand offered 25k"
     if (!m.currencyMarked && !m.suffixed && m.value < 1000) continue;
     if (pushback && m.value === ctx.currentOffer) continue; // "10k is too low" refers to our offer
-    // Sentence containing the amount decides firmness.
-    const sentStart = Math.max(t.lastIndexOf(".", m.index), t.lastIndexOf("!", m.index), t.lastIndexOf("\n", m.index)) + 1;
-    const ends = [t.indexOf(".", m.index + m.raw.length), t.indexOf("!", m.index + m.raw.length), t.indexOf("\n", m.index + m.raw.length)].filter((i) => i >= 0);
-    const sentEnd = ends.length ? Math.min(...ends) + 1 : t.length;
-    const sentence = t.slice(sentStart, sentEnd);
-    const target = TENTATIVE.test(sentence) ? tentative : fees;
+    // D35: the amount is firm unless its sentence is hedged — a question ("can you do 11k?") is still firm.
+    const target = HEDGE_RE.test(sentenceAt(d, m.index)) ? tentative : fees;
     if (!target.some((f) => f.value === m.value)) target.push({ value: m.value, quote: m.raw });
   }
 
-  const range = RANGE.test(t) && fees.length + tentative.length >= 1;
-  const forYes = t.replace(/\bnot (?:so )?sure\b|\bunsure\b|\bno problem\b|\bnot ok(?:ay)?\b|\bnot fine\b/gi, " ");
+  const range = RANGE_RE.test(d) && fees.length + tentative.length >= 1;
+  const forYes = d.replace(/\bnot (?:so )?sure\b|\bunsure\b|\bno problem\b|\bnot ok(?:ay)?\b|\bnot fine\b/gi, " ");
   const yes = YES.some((re) => re.test(forYes));
-  const no = NO.some((re) => re.test(t));
+  const no = NO.some((re) => re.test(d));
   return {
     optOut: optOutQuote !== null,
     optOutQuote,
@@ -172,7 +173,8 @@ export function readSignals(text: string, subject: string, headers: InboundHeade
     range,
     pushback,
     pressure,
-    question: /\?/.test(t),
+    question: /\?/.test(d),
+    instructionsIgnored: inst.removed,
   };
 }
 

@@ -24,7 +24,8 @@ describe("money parser (§4.1, §6.2)", () => {
     ["12,000/-", 12000],
   ])("parses %s → %d", (raw, want) => expect(parseMoney(raw)).toBe(want));
 
-  it.each(["TBD", "", "   ", "ten thousand", "abc10", null, undefined])("rejects %s", (raw) => expect(parseMoney(raw)).toBeNull());
+  it.each(["TBD", "", "   ", "abc10", "ten", "thousand", null, undefined])("rejects %s", (raw) => expect(parseMoney(raw)).toBeNull());
+  it("number words are read since V2 §1.4 (D35)", () => expect(parseMoney("ten thousand")).toBe(10000));
 
   it("finds amounts in free text but not dates, counts or phone numbers", () => {
     const m = findMoneyMentions("I charge 20k, I have 500k followers. Post on 15/12/2026 or 20 Dec. Call 98765 43210. 1 Reel and 2 Stories.");

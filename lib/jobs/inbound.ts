@@ -9,8 +9,8 @@ import { readReplyWithAi } from "../reply/aiReader";
 import { toEngineReply, verifyReading } from "../reply/checker";
 import type { Reading, ReaderKind, ReplyContext } from "../reply/types";
 import { decide } from "../engine/decide";
-import { geminiCaller, type ModelCaller } from "../ai/gemini";
-import { safeModelId } from "../ai/model";
+import type { ModelCaller } from "../ai/gemini";
+import { modelCallers, type ProviderCaller } from "../ai/providers";
 import { getEnv } from "../env";
 import { newId } from "../ids";
 import { matchInvitation } from "../email/match";
@@ -76,18 +76,22 @@ export async function ingestInbound(db: DB, e: InboundEmail, opts: { invitationI
   return { status, messageId: id, invitationId };
 }
 
-function aiDeps(db: DB, runId: string, invitationId: string, model: string) {
+function callersFor(db: DB): ProviderCaller[] {
+  const override = callerByDb.get(db);
+  return override ? [{ provider: "gemini", model: "recorded-readings", call: override, attempts: 1 }] : modelCallers();
+}
+
+function aiDeps(db: DB, runId: string, invitationId: string, callers: ProviderCaller[]) {
   return {
-    caller: callerByDb.get(db) ?? geminiCaller,
-    model,
+    callers,
     cacheGet: async (hash: string) => {
       const r = await db.select().from(aiCache).where(eq(aiCache.hash, hash));
       return r[0] ? (r[0].output as Reading) : null;
     },
-    cachePut: async (hash: string, reading: Reading) => {
+    cachePut: async (hash: string, reading: Reading, model: string) => {
       await db.insert(aiCache).values({ hash, output: reading, model, createdAt: new Date() }).onConflictDoNothing();
     },
-    log: async (row: { model: string; promptVersion: string; inputHash: string; tokensIn: number; tokensOut: number; costUsd: number; latencyMs: number; valid: boolean; retries: number; error: string | null; cached: boolean }) => {
+    log: async (row: { provider: string; model: string; promptVersion: string; inputHash: string; tokensIn: number; tokensOut: number; costUsd: number; latencyMs: number; valid: boolean; retries: number; error: string | null; cached: boolean }) => {
       await db.insert(aiCalls).values({ id: newId(), runId, invitationId, purpose: "read_reply", ...row, createdAt: new Date() });
       if (row.costUsd > 0) await db.update(runs).set({ aiCostUsd: sql`${runs.aiCostUsd} + ${row.costUsd}` }).where(eq(runs.id, runId));
     },
@@ -115,16 +119,22 @@ export async function processReply(db: DB, messageId: string): Promise<IngestSta
 
   // Reader selection.
   const env = getEnv();
-  const model = safeModelId();
+  const callers = callersFor(db);
+  let servedBy: string | null = null;
   let reader: ReaderKind = "rules";
   let reading: Reading | null = null;
   let note: string | null = null;
   const ceiling = env.AI_COST_CEILING_USD;
-  const aiWanted = rc.settings.aiEnabled && (callerByDb.has(db) || !!env.GEMINI_API_KEY);
+  const aiWanted = rc.settings.aiEnabled && callers.length > 0;
   const rulesCertain = signals.optOut || signals.autoReply;
+  // §5.5: a reply that is only quoted text or whitespace is unclear (R-10), never silently ignored.
+  const emptyReply = cleaned.trim() === "" && !signals.autoReply;
 
-  if (!aiWanted) {
-    note = rc.settings.aiEnabled ? "AI unavailable (no GEMINI_API_KEY) — read by rules" : "AI reply reading switched off — read by rules";
+  if (emptyReply) {
+    note = "Empty reply (only quoted text or whitespace) — treated as unclear";
+    reader = "rules";
+  } else if (!aiWanted) {
+    note = rc.settings.aiEnabled ? "AI unavailable (no GEMINI_API_KEY or OPENROUTER_API_KEY) — read by rules" : "AI reply reading switched off — read by rules";
     reader = rc.settings.aiEnabled ? "rules_fallback" : "rules";
   } else if (rc.run.aiCostUsd >= ceiling || rc.run.aiCeilingHit) {
     if (!rc.run.aiCeilingHit) await db.update(runs).set({ aiCeilingHit: true }).where(eq(runs.id, rc.run.id));
@@ -133,15 +143,13 @@ export async function processReply(db: DB, messageId: string): Promise<IngestSta
   } else if (rulesCertain) {
     note = signals.optOut ? "Opt-out phrase found by rules; no AI call needed" : "Auto-reply detected by rules; no AI call needed";
     reader = "rules";
-  } else if (model.startsWith("INVALID")) {
-    note = `${model} — read by rules`;
-    reader = "rules_fallback";
   } else {
-    const res = await readReplyWithAi(cleaned, ctx, aiDeps(db, rc.run.id, inv0.id, model));
+    const res = await readReplyWithAi(cleaned, ctx, aiDeps(db, rc.run.id, inv0.id, callers));
     if (res.ok) {
       reading = res.reading;
       reader = "ai";
-      note = res.cached ? "AI reading (cached)" : null;
+      servedBy = `${res.provider}:${res.model}`;
+      note = `${res.provider === "openrouter" ? "Read by OpenRouter fallback (Gemini unavailable)" : "Read by Gemini"}${res.cached ? " (cached)" : ""}`;
     } else {
       const first = msg.firstAiAttemptAt ?? new Date();
       const ageMin = (Date.now() - first.getTime()) / 60000;
@@ -159,14 +167,20 @@ export async function processReply(db: DB, messageId: string): Promise<IngestSta
   const base = reading ?? rulesReading(signals);
   const verified = verifyReading(base, cleaned);
   const engineReply = toEngineReply(verified, signals, ctx);
+  if (emptyReply) {
+    engineReply.unclear = true;
+    engineReply.accept = false;
+    engineReply.decline = false;
+    engineReply.unclearReason = "empty reply (only quoted text or whitespace)";
+  }
   const readingId = newId();
   await db.insert(replyReadings).values({
     id: readingId,
     messageId,
     invitationId: inv0.id,
     reader,
-    model: reader === "ai" ? model : null,
-    rawOutput: { reading: base, note },
+    model: reader === "ai" ? servedBy : null,
+    rawOutput: { reading: base, note, checkerNotes: verified.notes, instructionsIgnored: signals.instructionsIgnored },
     verified: verified.reading,
     droppedItems: verified.dropped,
     engineInput: engineReply,

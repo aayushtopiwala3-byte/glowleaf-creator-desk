@@ -200,6 +200,7 @@ export const aiCalls = pgTable("ai_calls", {
   runId: text("run_id"),
   invitationId: text("invitation_id"),
   purpose: text("purpose").notNull(),
+  provider: text("provider").notNull().default("gemini"),
   model: text("model").notNull(),
   promptVersion: text("prompt_version").notNull(),
   inputHash: text("input_hash").notNull(),
@@ -260,4 +261,25 @@ export const scheduledReplies = pgTable("scheduled_replies", {
   afterOutbound: integer("after_outbound").notNull(),
   done: boolean("done").notNull().default(false),
   createdAt: ts("created_at").notNull(),
+});
+
+/** D36: opt-outs in sandbox runs are scoped to that run and never touch the global suppression list. */
+export const runSuppression = pgTable(
+  "run_suppression",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id").notNull(),
+    email: text("email").notNull(),
+    reason: text("reason").notNull(),
+    sourceMessageId: text("source_message_id"),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("run_supp_run_email").on(t.runId, t.email)],
+);
+
+/** D37: fixed-window rate limits (key = scope + client). */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: ts("window_start").notNull(),
+  count: integer("count").notNull(),
 });

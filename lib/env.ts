@@ -53,7 +53,8 @@ export function envProblems(): string[] {
   if (raw.EMAIL_PROVIDER && !["resend", "gmail"].includes(raw.EMAIL_PROVIDER)) p.push(`EMAIL_PROVIDER must be "resend" or "gmail" (got "${raw.EMAIL_PROVIDER}")`);
   const e = getEnv();
   if (!e.DATABASE_URL && raw.VERCEL) p.push("DATABASE_URL (Neon Postgres) is missing");
-  if (!e.GEMINI_API_KEY) p.push("GEMINI_API_KEY is missing — replies are read by the rules-only reader");
+  if (!e.GEMINI_API_KEY && !e.OPENROUTER_API_KEY) p.push("GEMINI_API_KEY is missing — replies are read by the rules-only reader");
+  else if (!e.GEMINI_API_KEY) p.push("GEMINI_API_KEY is missing — replies are read through the OpenRouter fallback only");
   if (e.EMAIL_PROVIDER === "resend") {
     if (!e.RESEND_API_KEY) p.push("RESEND_API_KEY is missing — real emails cannot be sent (reserved-domain and sandbox emails are simulated)");
     if (!e.EMAIL_FROM) p.push("EMAIL_FROM is missing");

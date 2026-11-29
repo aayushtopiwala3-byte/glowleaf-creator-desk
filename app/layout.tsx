@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 import { commitSha, repoUrl } from "@/lib/env";
-import { safeModelId } from "@/lib/ai/model";
+import { safeModelId, safeOpenRouterModelId } from "@/lib/ai/model";
 import { GlobalBanners } from "@/components/GlobalBanners";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -59,7 +59,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <span>All AI readings are labelled; every fee decision is made by code.</span>
             <span className="flex flex-wrap gap-3">
               <span>
-                Model: <code className="mono">{safeModelId()}</code>
+                Model: <code className="mono">{safeModelId()}</code> · fallback <code className="mono">{safeOpenRouterModelId()}</code>
               </span>
               <span>
                 Commit:{" "}

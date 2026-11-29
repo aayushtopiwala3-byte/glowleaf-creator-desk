@@ -12,7 +12,8 @@ for (const f of files) {
       t
         .replace(/^CREATE TABLE "/, 'CREATE TABLE IF NOT EXISTS "')
         .replace(/^CREATE UNIQUE INDEX "/, 'CREATE UNIQUE INDEX IF NOT EXISTS "')
-        .replace(/^CREATE INDEX "/, 'CREATE INDEX IF NOT EXISTS "'),
+        .replace(/^CREATE INDEX "/, 'CREATE INDEX IF NOT EXISTS "')
+        .replace(/^(ALTER TABLE "[^"]+") ADD COLUMN "/, '$1 ADD COLUMN IF NOT EXISTS "'),
     );
   }
 }

@@ -4,7 +4,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { DB } from "./db/client";
 import { aiCalls, messages, runs, systemEvents } from "./db/schema";
 import { envProblems, getEnv } from "./env";
-import { safeModelId } from "./ai/model";
+import { safeModelId, safeOpenRouterModelId } from "./ai/model";
 import { isStale, lastScheduled, lastTickBySource, STALE_TICK_MIN, type LastBySource } from "./scheduler";
 
 export { STALE_TICK_MIN };
@@ -33,6 +33,9 @@ export interface Health {
   envProblems: string[];
   provider: string;
   model: string;
+  fallbackModel: string;
+  fallbackConfigured: boolean;
+  aiByProvider: Record<string, number>;
   recentErrors: { kind: string; at: Date; detail: unknown }[];
 }
 
@@ -68,6 +71,9 @@ export async function getHealth(db: DB): Promise<Health> {
     envProblems: envProblems(),
     provider: env.EMAIL_PROVIDER,
     model: safeModelId(),
+    fallbackModel: safeOpenRouterModelId(),
+    fallbackConfigured: !!env.OPENROUTER_API_KEY,
+    aiByProvider: {},
     recentErrors: [],
   };
   try {
@@ -94,6 +100,7 @@ export async function getHealth(db: DB): Promise<Health> {
     base.queuedForAi = await cnt(eq(messages.status, "queued_for_ai"));
     const calls = await db.select().from(aiCalls).where(gte(aiCalls.createdAt, monthStart));
     for (const c of calls) {
+      if (c.valid && !c.cached) base.aiByProvider[c.provider] = (base.aiByProvider[c.provider] ?? 0) + 1;
       if (c.cached) base.ai.cached++;
       else if (c.valid) base.ai.ok++;
       else {

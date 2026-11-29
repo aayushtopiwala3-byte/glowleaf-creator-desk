@@ -9,7 +9,10 @@ interface Price {
   output: number;
 }
 
+// OpenRouter (fallback), from https://openrouter.ai/api/v1/models on 2026-11-29:
+//   google/gemini-3.8-flash: $0.825 in / $4.125 out per 1M tokens.
 const TABLE: { match: RegExp; price: (d: Date) => Price }[] = [
+  { match: /^google\/gemini-3\.8-flash$/, price: () => ({ input: 0.825, output: 4.125 }) },
   {
     match: /gemini-3\.(8|6)-flash(?!-lite)/,
     price: (d) => (d.getTime() >= Date.UTC(2027, 0, 1) ? { input: 1.5, output: 7.5 } : { input: 0.75, output: 3.75 }),

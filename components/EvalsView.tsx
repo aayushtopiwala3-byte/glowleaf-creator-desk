@@ -5,7 +5,17 @@ import { useEffect, useState } from "react";
 interface Row { group: string; id: string; input: string; expected: string; assertion: string; severity: string; pass: boolean; detail: string }
 interface Kill { id: number; label: string; pass: boolean; evidence: string }
 interface Golden { rows: Row[]; kill: Kill[]; ms: number; feedback?: { total: number; incorrect: number } }
-interface AiEval { model: string; n: number; accuracy: Record<string, number>; costUsd: number; ms: number; rows: { reply: string; ok: Record<string, boolean>; got: Record<string, unknown> | null; error?: string; cached?: boolean }[]; error?: string }
+interface AiEval {
+  model: string;
+  n: number;
+  accuracy: Record<string, number>;
+  v2?: { cases: string; replies: number; decisionCorrect: number; accuracy: number };
+  providers?: Record<string, number>;
+  costUsd: number;
+  ms: number;
+  rows: { caseId: string | null; reply: string; ok: Record<string, boolean>; expected: Record<string, unknown> | null; got: Record<string, unknown> | null; provider?: string; error?: string; cached?: boolean }[];
+  error?: string;
+}
 
 export function EvalsView() {
   const [tab, setTab] = useState<"golden" | "ai">("golden");
@@ -139,6 +149,12 @@ export function EvalsView() {
                   Model <code className="mono">{ai.model}</code>
                 </span>
                 <span>{ai.n} replies</span>
+                {ai.v2 && (
+                  <span data-testid="ai-eval-v2">
+                    {ai.v2.cases} decisions: <b>{ai.v2.decisionCorrect}/{ai.v2.replies}</b>
+                  </span>
+                )}
+                {ai.providers && <span>served by {Object.entries(ai.providers).map(([p, n]) => `${p} ×${n}`).join(", ")}</span>}
                 {Object.entries(ai.accuracy).map(([k, v]) => (
                   <span key={k}>
                     {k}: <b>{Math.round(v * 100)}%</b>
@@ -150,17 +166,23 @@ export function EvalsView() {
               <table className="data">
                 <thead>
                   <tr>
+                    <th>Case</th>
                     <th>Reply</th>
                     <th>Fields</th>
-                    <th>Model reading</th>
+                    <th>Decision (expected → model)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {ai.rows.map((r) => (
-                    <tr key={r.reply}>
+                    <tr key={r.reply} className={r.ok.decision === false ? "bg-red-50" : ""}>
+                      <td className="mono text-xs">{r.caseId ?? "—"}</td>
                       <td className="text-xs">{r.reply.slice(0, 80)}</td>
                       <td className="text-xs">{r.error ? <span className="text-red-700">{r.error}</span> : Object.entries(r.ok).map(([k, v]) => <span key={k} className={`mr-2 ${v ? "text-emerald-700" : "font-bold text-red-700"}`}>{v ? "✓" : "✗"} {k}</span>)}</td>
-                      <td className="mono text-[11px]">{r.got ? JSON.stringify(r.got).slice(0, 200) : "—"}{r.cached ? " (cached)" : ""}</td>
+                      <td className="mono text-[11px]">
+                        {r.expected && r.got ? `${r.expected.rule} ${r.expected.state}${r.expected.fee ? ` ${r.expected.fee}` : ""} → ${r.got.rule} ${r.got.state}${r.got.fee ? ` ${r.got.fee}` : ""}` : "—"}
+                        {r.provider ? ` · ${r.provider}` : ""}
+                        {r.cached ? " (cached)" : ""}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

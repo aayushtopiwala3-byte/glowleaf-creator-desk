@@ -6,11 +6,14 @@ import type { EngineReply, ExtraType } from "../engine/types";
 import { quoteAppears } from "./clean";
 import type { RuleSignals } from "./rulesReader";
 import type { Reading, ReplyContext } from "./types";
+import { cleanOfInstructions, firmByD35 } from "./firmness";
 
 export interface Verified {
   reading: Reading;
   dropped: { item: string; reason: string }[];
   feeRejected: boolean;
+  /** Deterministic adjustments, e.g. "firm set by rule D35". */
+  notes: string[];
 }
 
 /** Read the amount written in a quote with our own parser ("12,000", "₹12k", "12 thousand", "1.2L"). */
@@ -24,9 +27,11 @@ export function amountInQuote(quote: string): number | null {
 
 export function verifyReading(reading: Reading, cleaned: string): Verified {
   const dropped: Verified["dropped"] = [];
+  const notes: string[] = [];
   let feeRejected = false;
+  const inst = cleanOfInstructions(cleaned);
 
-  const fee_amounts = reading.fee_amounts.filter((f) => {
+  const fee_amounts = reading.fee_amounts.map((f) => ({ ...f })).filter((f) => {
     if (!quoteAppears(f.quote, cleaned)) {
       dropped.push({ item: `fee ${f.value} ("${f.quote}")`, reason: "quote not found in the reply" });
       feeRejected = true;
@@ -38,8 +43,19 @@ export function verifyReading(reading: Reading, cleaned: string): Verified {
       feeRejected = true;
       return false;
     }
+    if (inst.removed.length && !quoteAppears(f.quote, inst.text)) {
+      dropped.push({ item: `fee ${f.value} ("${f.quote}")`, reason: "only appears inside an instruction-like sentence — not the creator's ask (ignored)" });
+      return false;
+    }
     return true;
   });
+
+  // D35: exactly one specific amount, not hedged, no range → firm, whatever the AI said (a question counts).
+  const distinct = [...new Set(fee_amounts.map((f) => f.value))];
+  if (distinct.length === 1 && fee_amounts.some((f) => !f.firm) && firmByD35(inst.text, fee_amounts[0].quote)) {
+    for (const f of fee_amounts) f.firm = true;
+    notes.push(`firm set by rule D35 (one specific amount, ${distinct[0]}, not hedged and not a range)`);
+  }
 
   const extra_requests = reading.extra_requests.filter((e) => {
     if (quoteAppears(e.quote, cleaned)) return true;
@@ -53,7 +69,7 @@ export function verifyReading(reading: Reading, cleaned: string): Verified {
     opt_out_quote = null;
   }
 
-  return { reading: { ...reading, fee_amounts, extra_requests, opt_out_quote }, dropped, feeRejected };
+  return { reading: { ...reading, fee_amounts, extra_requests, opt_out_quote }, dropped, feeRejected, notes };
 }
 
 /**

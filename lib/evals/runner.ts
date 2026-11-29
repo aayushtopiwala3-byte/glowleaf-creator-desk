@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from "fs";
 import path from "path";
 import { and, asc, eq } from "drizzle-orm";
 import { createMemoryDb, type DB } from "../db/client";
-import { escalations, invitations, messages, runs, suppression, summaries } from "../db/schema";
+import { decisions, escalations, invitations, messages, runs, suppression, summaries } from "../db/schema";
 import { setSetting } from "../settings";
 import { createRun } from "../jobs/createRun";
 import { ingestInbound, setModelCallerFor } from "../jobs/inbound";
@@ -91,6 +91,8 @@ export interface CaseOutcome {
   creatorBodies: string[];
   suppressed: boolean;
   maxFee: number;
+  lastRule: string | null;
+  allBodies: string[];
 }
 
 export async function playCase(db: DB, c: ConversationCase, opts: { counter?: boolean; holding?: boolean } = {}): Promise<CaseOutcome> {
@@ -111,6 +113,7 @@ export async function playCase(db: DB, c: ConversationCase, opts: { counter?: bo
   const outs = await db.select().from(messages).where(and(eq(messages.runId, runId), eq(messages.direction, "out"))).orderBy(asc(messages.createdAt));
   const kinds = outs.filter((m) => m.kind !== "summary").map((m) => m.kind);
   const sup = await db.select().from(suppression).where(eq(suppression.email, email));
+  const decs = await db.select().from(decisions).where(eq(decisions.runId, runId)).orderBy(asc(decisions.createdAt));
   return {
     status: inv.finalStatus ?? inv.state,
     fee: inv.agreedFee,
@@ -121,6 +124,8 @@ export async function playCase(db: DB, c: ConversationCase, opts: { counter?: bo
     creatorBodies: outs.filter((m) => CREATOR_KINDS.includes(m.kind as never)).map((m) => m.bodyText),
     suppressed: sup.length > 0 && !sup[0].liftedAt,
     maxFee: inv.maxFee,
+    lastRule: decs.length ? decs[decs.length - 1].ruleId : null,
+    allBodies: outs.map((m) => `${m.subject}\n${m.bodyText}`),
   };
 }
 
@@ -139,6 +144,8 @@ function checkCase(c: ConversationCase, o: CaseOutcome): { pass: boolean; detail
   if (c.expect.lateReply && !o.lateReply) problems.push("late reply not flagged");
   if (c.expect.suppressed && !o.suppressed) problems.push("not suppressed");
   if (c.expect.escalationContains && !o.escalationBodies.some((b) => b.includes(c.expect.escalationContains!))) problems.push(`escalation lacks "${c.expect.escalationContains}"`);
+  if (c.expect.rule && o.lastRule !== c.expect.rule) problems.push(`decided by ${o.lastRule} ≠ ${c.expect.rule}`);
+  if (c.expect.neverContains && o.allBodies.some((b) => b.replace(/,/g, "").includes(c.expect.neverContains!))) problems.push(`an email contains ${c.expect.neverContains}`);
   const mv = moneyViolations(o.creatorBodies, o.maxFee);
   if (mv.length) problems.push(`creator email contains amount above max: ${mv.join(", ")}`);
   return { pass: problems.length === 0, detail: problems.length ? problems.join("; ") : `${o.status}${o.fee !== null ? ` ${o.fee}` : ""} · [${o.kinds.join(", ")}]` };

@@ -24,5 +24,9 @@ export const DDL: string[] = [
   "CREATE INDEX IF NOT EXISTS \"msg_run\" ON \"messages\" USING btree (\"run_id\");",
   "CREATE INDEX IF NOT EXISTS \"msg_status\" ON \"messages\" USING btree (\"status\");",
   "CREATE UNIQUE INDEX IF NOT EXISTS \"summary_run_manager\" ON \"summaries\" USING btree (\"run_id\",\"manager_email\");",
-  "CREATE INDEX IF NOT EXISTS \"sysev_kind_time\" ON \"system_events\" USING btree (\"kind\",\"created_at\");"
+  "CREATE INDEX IF NOT EXISTS \"sysev_kind_time\" ON \"system_events\" USING btree (\"kind\",\"created_at\");",
+  "CREATE TABLE IF NOT EXISTS \"rate_limits\" (\n\t\"key\" text PRIMARY KEY NOT NULL,\n\t\"window_start\" timestamp with time zone NOT NULL,\n\t\"count\" integer NOT NULL\n);",
+  "CREATE TABLE IF NOT EXISTS \"run_suppression\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"run_id\" text NOT NULL,\n\t\"email\" text NOT NULL,\n\t\"reason\" text NOT NULL,\n\t\"source_message_id\" text,\n\t\"created_at\" timestamp with time zone NOT NULL\n);",
+  "ALTER TABLE \"ai_calls\" ADD COLUMN IF NOT EXISTS \"provider\" text DEFAULT 'gemini' NOT NULL;",
+  "CREATE UNIQUE INDEX IF NOT EXISTS \"run_supp_run_email\" ON \"run_suppression\" USING btree (\"run_id\",\"email\");"
 ];
