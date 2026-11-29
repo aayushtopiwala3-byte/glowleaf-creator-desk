@@ -120,7 +120,7 @@ export function thanksEmail(b: Brand, i: InvCtx, variant: "decline" | "unclear")
   return render(followUpSubject(i.inviteId, i.campaign), text);
 }
 
-const HOLDING_TOPIC: Record<ExtraType, string> = {
+export const HOLDING_TOPIC: Record<ExtraType, string> = {
   exclusivity: "exclusivity",
   usage_rights: "using your content in ads",
   deliverable_change: "changing the deliverables",
@@ -196,4 +196,14 @@ export function rejectionEmail(fileName: string, uploadedAt: Date, errors: Issue
     `Fix the file and upload it again.`,
   ].join("\n\n");
   return render(REJECTION_SUBJECT, text);
+}
+
+/** V3 §6.3: drafted manager replies (editable before sending). Never states a fee above max. */
+export function decisionDraft(b: Brand, i: InvCtx, decision: "approved" | "declined", topic: string): Rendered {
+  const first = firstName(i.creatorName);
+  const body =
+    decision === "approved"
+      ? [`Hi ${first},`, `Thanks for your patience. Good news — we're happy to go ahead with ${topic} for "${i.campaign}". We'll confirm the details with you in a follow-up email.`, sig(b)]
+      : [`Hi ${first},`, `Thanks for asking about ${topic}. We're not able to include that in this campaign, but we'd still love to work with you on the original brief: ${i.deliverables}, posting by ${formatDeadline(i.postDeadline)}. If that works for you, just reply and we'll confirm.`, sig(b)];
+  return render(followUpSubject(i.inviteId, i.campaign), body.join("\n\n"));
 }

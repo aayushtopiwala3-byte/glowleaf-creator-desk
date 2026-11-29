@@ -7,9 +7,11 @@ import { ADMIN_ALERT_SUBJECT_PREFIX, escalationSubject, REJECTION_SUBJECT, SUMMA
 
 export type OutKind =
   | "invite" | "counter" | "clarification" | "reminder" | "confirmation" | "polite_no" | "thanks" | "holding"
-  | "escalation" | "summary" | "rejection" | "admin_alert";
+  | "escalation" | "summary" | "rejection" | "admin_alert"
+  /** V3 §6.3: the manager's one-tap reply to an escalated creator (approve / decline politely). */
+  | "decision_reply";
 
-export const CREATOR_KINDS: OutKind[] = ["invite", "counter", "clarification", "reminder", "confirmation", "polite_no", "thanks", "holding"];
+export const CREATOR_KINDS: OutKind[] = ["invite", "counter", "clarification", "reminder", "confirmation", "polite_no", "thanks", "holding", "decision_reply"];
 export const MAX_CREATOR_EMAILS = 6;
 
 export interface GuardInput {
@@ -82,7 +84,12 @@ export function runGuard(g: GuardInput): GuardResult {
   }
 
   // 3. Invitation not already terminal (closing emails are part of the transition).
-  if (isCreator) {
+  if (g.kind === "decision_reply") {
+    // The manager's reply is only for an invitation that is waiting on her decision.
+    const inv = g.invitation;
+    const pass = !!inv && inv.stateBefore === "ESCALATED";
+    checks.push({ id: 3, name: "Invitation waiting on the manager", pass, detail: inv ? `state: ${inv.stateBefore}` : "no invitation" });
+  } else if (isCreator) {
     const inv = g.invitation;
     const pass = !!inv && !TERMINAL.includes(inv.stateBefore);
     checks.push({ id: 3, name: "Invitation still open", pass, detail: inv ? `state before this email: ${inv.stateBefore}` : "no invitation" });
@@ -119,9 +126,10 @@ export function runGuard(g: GuardInput): GuardResult {
     if (inv.agreedFee !== null) allowed.add(inv.agreedFee);
     if (inv.counterAllowed) allowed.add(inv.maxFee);
     const problems: string[] = [];
+    const managerWritten = g.kind === "decision_reply"; // the manager may name any fee up to max, never above
     for (const m of findMoneyMentions(g.bodyText)) {
       if (m.value > inv.maxFee) problems.push(`"${m.raw}" (${m.value}) is above max ${inv.maxFee}`);
-      else if ((m.currencyMarked || m.suffixed) && !allowed.has(m.value)) problems.push(`"${m.raw}" is not one of the allowed amounts`);
+      else if (!managerWritten && (m.currencyMarked || m.suffixed) && !allowed.has(m.value)) problems.push(`"${m.raw}" is not one of the allowed amounts`);
     }
     checks.push({ id: 5, name: "Money check", pass: problems.length === 0, detail: problems.length ? problems.join("; ") : `amounts within {${[...allowed].sort((a, b) => a - b).join(", ")}} and ≤ max ${inv.maxFee}` });
   } else checks.push({ id: 5, name: "Money check", pass: true, detail: "not a creator email" });

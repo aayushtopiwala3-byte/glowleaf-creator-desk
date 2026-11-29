@@ -17,6 +17,7 @@ import { escalations } from "../db/schema";
 import { invLink, invCtx } from "./apply";
 import { formatInr } from "../format";
 import { isReservedDomain } from "../email/reserved";
+import { campaignName } from "../ui/copy";
 
 export interface CreateRunInput {
   buffer: Uint8Array;
@@ -154,6 +155,7 @@ export async function createRun(db: DB, input: CreateRunInput): Promise<CreateRu
       errors: [],
       warnings: result.warnings,
       managerNotified: [],
+      displayName: campaignName(result.invitations.map((i) => i.campaign)),
     });
     const rcIds = new Map<string, string>();
     for (const c of result.creators) {

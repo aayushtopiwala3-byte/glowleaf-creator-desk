@@ -1,11 +1,13 @@
 "use client";
 
+// "Try a practice campaign" (same data-testid="demo-start" as before). Nothing is emailed.
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { IconSparkle } from "./icons";
 
-export function DemoButton() {
+export function DemoButton({ variant = "secondary" }: { variant?: "secondary" | "primary" }) {
   const [busy, setBusy] = useState(false);
-  const [email, setEmail] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const router = useRouter();
   async function start(e: React.FormEvent) {
@@ -13,22 +15,23 @@ export function DemoButton() {
     setBusy(true);
     setErr(null);
     try {
-      const res = await fetch("/api/demo", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ summaryEmail: email || null }) });
+      const res = await fetch("/api/demo", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: "{}" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      router.push(`/runs/${data.runId}`);
+      router.push(`/campaigns/${data.runId}`);
     } catch (e2) {
-      setErr(String(e2));
+      setErr("Couldn't start the practice campaign — please try again.");
+      console.error(e2);
       setBusy(false);
     }
   }
   return (
-    <form onSubmit={start} action="/api/demo" method="post" className="space-y-2">
-      <input className="input" type="email" name="summaryEmail" placeholder="Optional: email the summary to… (needs admin unlock)" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <button className="btn btn-secondary w-full justify-center" disabled={busy} data-testid="demo-start">
-        {busy ? "Starting…" : "Run the demo campaign (sandbox)"}
+    <form onSubmit={start} action="/api/demo" method="post">
+      <button className={`btn btn-${variant} w-full`} disabled={busy} data-testid="demo-start">
+        <IconSparkle className="text-base" />
+        {busy ? "Setting up…" : "Try a practice campaign"}
       </button>
-      {err && <div className="text-xs text-red-700">{err}</div>}
+      {err && <div className="mt-1 text-xs text-coral">{err}</div>}
     </form>
   );
 }

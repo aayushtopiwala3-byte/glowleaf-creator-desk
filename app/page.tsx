@@ -1,103 +1,151 @@
+// V3 §5.1 Today — "What needs you". At most five blocks: greeting, needs you, live campaigns,
+// start a campaign (keeps every upload data-testid), recently wrapped.
+
 import Link from "next/link";
-import { desc, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { invitations, runs } from "@/lib/db/schema";
-import { computeCounts } from "@/lib/counts";
-import { formatIst } from "@/lib/format";
 import { maybeTick } from "@/lib/jobs/tick";
-import { Badge, Card, Empty } from "@/components/ui";
+import { campaignSummaries, needsYou, type CampaignSummary, type NeedsYouItem } from "@/lib/ui/data";
+import { greeting, istWhen, plural } from "@/lib/ui/copy";
+import { formatInr } from "@/lib/format";
 import { UploadCard } from "@/components/UploadCard";
 import { DemoButton } from "@/components/DemoButton";
+import { CampaignCard } from "@/components/CampaignCard";
+import { DecisionCard } from "@/components/DecisionCard";
+import { Empty } from "@/components/ui";
+import { DewdropArt } from "@/components/icons";
 
 export const dynamic = "force-dynamic";
 
-async function recentRuns() {
+async function load(includePractice: boolean): Promise<{ all: CampaignSummary[]; needs: NeedsYouItem[]; error: string | null }> {
   try {
     const db = await getDb();
     await maybeTick(db);
-    const rs = await db.select().from(runs).orderBy(desc(runs.uploadedAt)).limit(15);
-    const invs = rs.length ? await db.select().from(invitations).where(inArray(invitations.runId, rs.map((r) => r.id))) : [];
-    return { rows: rs.map((r) => ({ run: r, counts: computeCounts(invs.filter((i) => i.runId === r.id), r.status) })), error: null as string | null };
+    const [all, needs] = await Promise.all([campaignSummaries(db, { includePractice, limit: 60 }), needsYou(db, { includePractice })]);
+    return { all, needs, error: null };
   } catch (e) {
-    return { rows: [], error: e instanceof Error ? e.message : String(e) };
+    return { all: [], needs: [], error: e instanceof Error ? e.message : String(e) };
   }
 }
 
-export default async function Home() {
-  const { rows, error } = await recentRuns();
+function StartCard({ hero }: { hero: boolean }) {
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold text-stone-900">Lock a creator campaign in under two hours</h1>
-        <p className="mt-1 max-w-3xl text-sm text-stone-600">
-          Upload the campaign roster once. Creator Desk emails every invited creator, reads their replies, negotiates strictly inside the approved fee rules, chases once, escalates only what needs the brand manager, and sends one summary when every invitation is confirmed or clearly accounted for.
-        </p>
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Upload campaign roster (.xlsx)" subtitle="Sheets: Creators (creator_id, name, email, niche, standard_fee, max_fee) and Invitations (invite_id, creator_id, campaign, deliverables, post_deadline, manager_email).">
-          <UploadCard />
-        </Card>
-        <div className="space-y-5">
-          <Card title="Template">
-            <p className="text-sm text-stone-600">The official roster format, exactly as provided.</p>
-            <a className="btn btn-secondary mt-3 w-full justify-center" href="/Glowleaf_Input_Template.xlsx" download data-testid="template-download">
-              Download the official template
-            </a>
-          </Card>
-          <Card title="Try it safely" subtitle="8 built-in creators with scripted replies. All email is simulated; the board plays itself in a few minutes.">
-            <DemoButton />
-          </Card>
-        </div>
-      </div>
-
-      <Card title="Recent runs" right={<Link className="link text-sm" href="/outbox">All emails →</Link>}>
-        {error ? (
-          <Empty>Couldn&apos;t load runs: {error}</Empty>
-        ) : rows.length === 0 ? (
-          <Empty>No runs yet. Upload a roster above, or start the demo campaign to see the whole flow.</Empty>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Uploaded</th>
-                  <th>File</th>
-                  <th>Status</th>
-                  <th>Invitations</th>
-                  <th>Confirmed</th>
-                  <th>Declined</th>
-                  <th>No response</th>
-                  <th>Escalated</th>
-                  <th>In progress</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(({ run, counts }) => (
-                  <tr key={run.id}>
-                    <td className="whitespace-nowrap">{formatIst(run.uploadedAt)}</td>
-                    <td>
-                      <Link className="link" href={`/runs/${run.id}`}>
-                        {run.fileName}
-                      </Link>{" "}
-                      {run.mode === "sandbox" && <Badge tone="sandbox">{run.isDemo ? "demo" : "sandbox"}</Badge>}
-                    </td>
-                    <td>
-                      <Badge>{run.status}</Badge>
-                    </td>
-                    <td>{run.status === "REJECTED" ? `${(run.errors as unknown[]).length} error(s)` : counts.total}</td>
-                    <td>{counts.CONFIRMED}</td>
-                    <td>{counts.DECLINED}</td>
-                    <td>{counts.NO_RESPONSE}</td>
-                    <td>{counts.ESCALATED}</td>
-                    <td>{counts.open}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <section className={`card p-5 sm:p-7 ${hero ? "" : ""}`} aria-labelledby="start-title">
+      <div className="grid gap-6 lg:grid-cols-[1fr_260px]">
+        <div>
+          <h2 id="start-title" className={`font-display font-semibold text-ink ${hero ? "text-3xl" : "text-xl"}`}>
+            {hero ? "Lock your next creator campaign in an afternoon" : "Start a campaign"}
+          </h2>
+          <p className="mt-1 text-sm text-ink-soft">Upload the roster once. We email every creator, negotiate inside your approved fees, and come back once.</p>
+          {hero && (
+            <ol className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
+              {["Fill the template", "Upload it here", "We email every creator and come back once"].map((s, i) => (
+                <li key={s} className="flex items-center gap-2 rounded-2xl bg-cream px-3 py-2">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-leaf text-xs font-bold text-white">{i + 1}</span>
+                  {s}
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="mt-5">
+            <UploadCard />
           </div>
+        </div>
+        <aside className="flex flex-col gap-3 rounded-[20px] bg-cream p-4">
+          <DewdropArt className="h-16 w-24" />
+          <a className="btn btn-secondary w-full" href="/Glowleaf_Input_Template.xlsx" download data-testid="template-download">
+            Download the template
+          </a>
+          <p className="text-xs text-ink-soft">The official format: a Creators sheet and an Invitations sheet.</p>
+          <DemoButton />
+          <p className="text-xs text-ink-soft">Eight pretend creators reply on their own in about three minutes. Nothing is emailed.</p>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+export default async function Today({ searchParams }: { searchParams: Promise<{ practice?: string }> }) {
+  const sp = await searchParams;
+  const includePractice = sp.practice === "1";
+  const { all, needs, error } = await load(includePractice);
+  const live = all.filter((c) => c.run.status === "ACTIVE");
+  const wrapped = all.filter((c) => c.run.status === "COMPLETE").slice(0, 3);
+  const hero = all.filter((c) => c.run.status !== "REJECTED").length === 0;
+  const greet = `${greeting()} — ${needs.length ? plural(needs.length, "creator needs you", "creators need you") : "nothing needs you"}, ${plural(live.length, "campaign live", "campaigns live")}.`;
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-ink-soft">Today</p>
+          <h1 className="font-display text-3xl font-semibold text-ink sm:text-4xl" data-testid="greeting">
+            {greet}
+          </h1>
+        </div>
+        <Link href={includePractice ? "/" : "/?practice=1"} className="text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline" aria-pressed={includePractice}>
+          {includePractice ? "Hide practice campaigns" : "Show practice campaigns"}
+        </Link>
+      </div>
+      {error && <Empty>We couldn&apos;t load your campaigns just now: {error}</Empty>}
+
+      <section aria-labelledby="needs-title">
+        <h2 id="needs-title" className="mb-3 font-display text-xl font-semibold">Needs you</h2>
+        {needs.length === 0 ? (
+          <Empty>Nothing needs you. We&apos;ll email you if that changes.</Empty>
+        ) : (
+          <>
+            <div className="grid gap-4 lg:grid-cols-2">
+              {needs.slice(0, 6).map((n) => (
+                <DecisionCard key={n.escalation.id} item={n} />
+              ))}
+            </div>
+            {needs.length > 6 && (
+              <Link href="/messages?filter=needs" className="mt-3 inline-block text-sm font-semibold text-leaf hover:underline">
+                See all {needs.length} decisions waiting for you
+              </Link>
+            )}
+          </>
         )}
-      </Card>
+      </section>
+
+      {live.length > 0 && (
+        <section aria-labelledby="live-title">
+          <h2 id="live-title" className="mb-3 font-display text-xl font-semibold">Live campaigns</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {live.map((c) => (
+              <CampaignCard key={c.run.id} c={c} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      <StartCard hero={hero} />
+
+      {wrapped.length > 0 && (
+        <section aria-labelledby="wrapped-title">
+          <div className="mb-3 flex items-end justify-between">
+            <h2 id="wrapped-title" className="font-display text-xl font-semibold">Recently wrapped</h2>
+            <Link href="/campaigns" className="text-sm font-semibold text-leaf hover:underline">
+              See all campaigns
+            </Link>
+          </div>
+          <ul className="card divide-y divide-line p-0">
+            {wrapped.map((c) => (
+              <li key={c.run.id}>
+                <Link href={`/campaigns/${c.run.id}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 hover:bg-cream/60">
+                  <span>
+                    <span className="font-semibold text-ink">{c.name}</span>
+                    <span className="ml-2 text-xs text-ink-soft">{istWhen(c.run.completedAt ?? c.run.uploadedAt)}</span>
+                  </span>
+                  <span className="tabular text-sm text-ink-soft">
+                    {c.counts.CONFIRMED} locked · {formatInr(c.money.committed)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
