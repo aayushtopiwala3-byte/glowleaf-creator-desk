@@ -9,6 +9,7 @@ import { guarded, json } from "@/lib/http";
 import { MAX_FILE_BYTES } from "@/lib/roster/types";
 import { countsForRun } from "@/lib/counts";
 import { clientIp } from "@/lib/admin";
+import { isReservedDomain } from "@/lib/email/reserved";
 import { hitRateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
@@ -81,7 +82,13 @@ export const POST = guarded(async (req: Request) => {
   const res = await createRun(db, { buffer, fileName, mode });
   const b = res.body as Record<string, unknown>;
   const counts = res.httpStatus === 201 ? await countsForRun(db, res.runId) : null;
-  const message = res.httpStatus === 201 ? `Accepted — ${b.invitesSent} invitation${b.invitesSent === 1 ? "" : "s"} sent` : "Rejected — nothing was sent to creators";
+  const invs = (b.invitations as { creatorEmail: string; status: string }[] | undefined) ?? [];
+  const sentTo = invs.filter((i) => i.status === "INVITED").map((i) => i.creatorEmail);
+  const allReserved = sentTo.length > 0 && sentTo.every((e) => isReservedDomain(e));
+  const message =
+    res.httpStatus === 201
+      ? `Accepted — ${b.invitesSent} invitation${b.invitesSent === 1 ? "" : "s"} sent${allReserved ? " (simulated: reserved test domain)" : b.mode === "sandbox" && sentTo.length ? " (simulated: sandbox)" : ""}`
+      : "Rejected — nothing was sent to creators";
   if (wantsHtml(req)) return Response.redirect(new URL(`/runs/${res.runId}`, req.url), 303);
   return json({ ...b, ...(counts ? { status: counts.runStatus } : {}), message }, res.httpStatus);
 });

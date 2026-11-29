@@ -3,6 +3,7 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { DB } from "./db/client";
 import { aiCalls, messages, runs, systemEvents } from "./db/schema";
+import { isReservedDomain } from "./email/reserved";
 import { envProblems, getEnv } from "./env";
 import { safeModelId, safeOpenRouterModelId } from "./ai/model";
 import { isStale, lastScheduled, lastTickBySource, STALE_TICK_MIN, type LastBySource } from "./scheduler";
@@ -24,6 +25,8 @@ export interface Health {
   emailDailyLimit: number;
   failedSends24h: number;
   blockedSends24h: number;
+  /** Failed/blocked sends from test traffic (reserved domains, sandbox runs) — shown, never flagged. */
+  testIssues24h: number;
   ai: { ok: number; invalid: number; fallback: number; rateLimited: number; cached: number };
   aiCostToday: number;
   aiCostMonth: number;
@@ -36,7 +39,7 @@ export interface Health {
   fallbackModel: string;
   fallbackConfigured: boolean;
   aiByProvider: Record<string, number>;
-  recentErrors: { kind: string; at: Date; detail: unknown }[];
+  recentErrors: { kind: string; at: Date; detail: unknown; test?: boolean }[];
 }
 
 function startOfIstDay(now = new Date()): Date {
@@ -62,6 +65,7 @@ export async function getHealth(db: DB): Promise<Health> {
     emailDailyLimit: env.EMAIL_DAILY_LIMIT,
     failedSends24h: 0,
     blockedSends24h: 0,
+    testIssues24h: 0,
     ai: { ok: 0, invalid: 0, fallback: 0, rateLimited: 0, cached: 0 },
     aiCostToday: 0,
     aiCostMonth: 0,
@@ -95,8 +99,17 @@ export async function getHealth(db: DB): Promise<Health> {
     const cnt = async (where: ReturnType<typeof and>) => Number((await db.select({ n: sql<number>`count(*)` }).from(messages).where(where))[0]?.n ?? 0);
     base.unmatchedInbound = await cnt(eq(messages.status, "unmatched"));
     base.emailsToday = await cnt(and(eq(messages.status, "sent"), gte(messages.createdAt, dayStart)));
-    base.failedSends24h = await cnt(and(eq(messages.status, "failed"), gte(messages.createdAt, ago24)));
-    base.blockedSends24h = await cnt(and(eq(messages.status, "blocked"), gte(messages.createdAt, ago24)));
+    // §5.1: failures/blocks addressed to reserved test domains, or in sandbox runs, are test traffic
+    // (golden suite, harness, sandbox). They are listed as "test" but never flag the health state.
+    const bad = await db
+      .select({ status: messages.status, to: messages.toAddr, mode: runs.mode })
+      .from(messages)
+      .leftJoin(runs, eq(runs.id, messages.runId))
+      .where(and(inArray(messages.status, ["failed", "blocked"]), gte(messages.createdAt, ago24)));
+    const isTest = (m: { to: string; mode: string | null }) => isReservedDomain(m.to) || m.mode === "sandbox";
+    base.failedSends24h = bad.filter((m) => m.status === "failed" && !isTest(m)).length;
+    base.blockedSends24h = bad.filter((m) => m.status === "blocked" && !isTest(m)).length;
+    base.testIssues24h = bad.filter(isTest).length;
     base.queuedForAi = await cnt(eq(messages.status, "queued_for_ai"));
     const calls = await db.select().from(aiCalls).where(gte(aiCalls.createdAt, monthStart));
     for (const c of calls) {
@@ -118,7 +131,9 @@ export async function getHealth(db: DB): Promise<Health> {
       const { from: _f, subject: _s, ...rest } = d;
       void _f;
       void _s;
-      return { kind: e.kind, at: e.createdAt, detail: rest };
+      const to = typeof d.to === "string" ? d.to : null;
+      const test = !!to && isReservedDomain(to);
+      return { kind: e.kind, at: e.createdAt, detail: rest, test };
     });
   } catch (e) {
     base.dbOk = false;

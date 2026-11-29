@@ -55,6 +55,7 @@ export default async function HealthPage() {
             </Row>
             <Row ok={h.failedSends24h === 0 && h.blockedSends24h === 0} label="Outbound email">
               Sent today: {h.emailsToday} / {h.emailDailyLimit} · failed (24 h): {h.failedSends24h} · guard-blocked (24 h): {h.blockedSends24h}
+              {h.testIssues24h > 0 && <span className="text-stone-400"> · test traffic (reserved domains / sandbox, not counted): {h.testIssues24h}</span>}
             </Row>
             <Row ok={h.queuedForAi === 0 && h.ai.rateLimited === 0} label="AI reader">
               Primary <code className="mono">{h.model}</code> (Gemini API) · fallback <code className="mono">{h.fallbackModel}</code> (OpenRouter{h.fallbackConfigured ? "" : " — not configured: set OPENROUTER_API_KEY"}) · served this month: {Object.entries(h.aiByProvider).map(([p, n]) => `${p} ${n}`).join(", ") || "none"} · this month: {h.ai.ok} ok, {h.ai.cached} cached, {h.ai.invalid} failed ({h.ai.rateLimited} rate-limited), {h.ai.fallback} rules fallbacks · queued now: {h.queuedForAi}
@@ -104,8 +105,9 @@ export default async function HealthPage() {
         ) : (
           <ul className="space-y-1 text-xs">
             {h.recentErrors.map((e, i) => (
-              <li key={i} className="text-red-800">
-                {formatIst(e.at)} · <b>{e.kind}</b> · <code className="mono">{JSON.stringify(e.detail).slice(0, 300)}</code>
+              <li key={i} className={e.test ? "text-stone-400" : "text-red-800"}>
+                {formatIst(e.at)} · <b>{e.kind}</b>
+                {e.test ? " (test)" : ""} · <code className="mono">{JSON.stringify(e.detail).slice(0, 300)}</code>
               </li>
             ))}
           </ul>

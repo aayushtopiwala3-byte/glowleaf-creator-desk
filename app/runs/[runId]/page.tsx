@@ -12,6 +12,7 @@ import { runNow } from "@/lib/jobs/context";
 import type { RunSettings } from "@/lib/settings-defaults";
 import type { Issue } from "@/lib/roster/types";
 import { Badge, Banner, Card, Empty, Stat } from "@/components/ui";
+import { isReservedDomain } from "@/lib/email/reserved";
 import { AutoRefresh, Countdown } from "@/components/live";
 import { InvitationTable, type InvView } from "@/components/InvitationTable";
 import { IssueList } from "@/components/IssueList";
@@ -104,7 +105,9 @@ export default async function RunPage({ params, searchParams }: { params: Promis
   const firstSummary = sums.sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime())[0];
   const elapsedEnd = run.completedAt ?? (firstSummary ? firstSummary.sentAt : null);
   const warnings = run.warnings as Issue[];
-  const invitesSent = outs.filter((m) => m.kind === "invite" && m.status !== "blocked").length;
+  const inviteMsgs = outs.filter((m) => m.kind === "invite" && m.status !== "blocked");
+  const invitesSent = inviteMsgs.length;
+  const simulatedNote = invitesSent && inviteMsgs.every((m) => isReservedDomain(m.toAddr)) ? " (simulated: reserved test domain)" : invitesSent && run.mode === "sandbox" ? " (simulated: sandbox)" : "";
   const summaryMsgs = outs.filter((m) => m.kind === "summary");
 
   return (
@@ -144,7 +147,7 @@ export default async function RunPage({ params, searchParams }: { params: Promis
       {sp.uploaded && (
         <div data-testid="upload-result" data-accepted="true" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3">
           <div className="font-semibold text-emerald-900">
-            Accepted — {invitesSent} invitation{invitesSent === 1 ? "" : "s"} sent
+            Accepted — {invitesSent} invitation{invitesSent === 1 ? "" : "s"} sent{simulatedNote}
           </div>
           {warnings.length > 0 && <div className="text-sm text-emerald-900">{warnings.length} warning(s) auto-cleaned — see below.</div>}
         </div>

@@ -3,9 +3,12 @@
 
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Exec } from "../db/client";
-import { invitations, messages } from "../db/schema";
+import { invitations, messages, runs, systemEvents } from "../db/schema";
+import { newId } from "../ids";
 import type { InboundEmail } from "./transport";
 import { tokenFromAddresses } from "./transport";
+
+const OPEN_STATES = ["INVITED", "COUNTERED", "CLARIFYING"];
 
 export type MatchMethod = "token" | "thread" | "subject+sender" | "sender" | "none";
 
@@ -31,12 +34,21 @@ export async function matchInvitation(db: Exec, e: Pick<InboundEmail, "to" | "fr
   const subj = /\[([^\]\s]+)\]/.exec(e.subject ?? "");
   if (subj && sender) {
     const r = await db
-      .select({ id: invitations.id })
+      .select({ id: invitations.id, state: invitations.state, mode: runs.mode, createdAt: invitations.createdAt })
       .from(invitations)
+      .innerJoin(runs, eq(runs.id, invitations.runId))
       .where(and(eq(invitations.inviteId, subj[1]), eq(invitations.creatorEmail, sender)))
-      .orderBy(desc(invitations.createdAt))
-      .limit(1);
-    if (r[0]) return { invitationId: r[0].id, method: "subject+sender" };
+      .orderBy(desc(invitations.createdAt));
+    if (r.length) {
+      // §5.4 tie-break (the same file uploaded several times): most recent OPEN LIVE invitation, then most
+      // recent open one, then most recent of any. Never dropped; the tie-break is logged.
+      const open = (x: (typeof r)[number]) => OPEN_STATES.includes(x.state);
+      const pick = r.find((x) => open(x) && x.mode === "live") ?? r.find(open) ?? r[0];
+      if (r.length > 1) {
+        await db.insert(systemEvents).values({ id: newId(), kind: "inbound_tiebreak", ok: true, detail: { inviteId: subj[1], candidates: r.length, open: r.filter(open).length, chosen: pick.id, rule: "most recent open live invitation" }, createdAt: new Date() });
+      }
+      return { invitationId: pick.id, method: "subject+sender" };
+    }
   }
 
   if (sender) {
