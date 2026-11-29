@@ -37,6 +37,9 @@ export default async function HealthPage() {
             <Row ok={h.dbOk} label="Database">{h.dbOk ? "Connected" : h.dbError}</Row>
             <Row ok={!h.tickStale} label="Scheduler">
               Last scheduled tick: {h.lastScheduledTick ? `${formatIst(h.lastScheduledTick)} (${humanDuration(h.lastScheduledTick.getTime() - now)})` : "never"} · stale after {STALE_TICK_MIN} min · last tick of any kind: {h.lastTick ? `${humanDuration(h.lastTick.getTime() - now)} (${h.lastTickSource})` : "never"}
+              <div className={`mt-1 text-xs ${h.qstashSchedule ? (h.qstashSchedule.ok ? "text-emerald-700" : "text-red-700") : "text-stone-500"}`}>
+                QStash schedule: {h.qstashSchedule ? `${h.qstashSchedule.ok ? "in place" : "problem"} (checked ${formatIst(h.qstashSchedule.at)}) · ${JSON.stringify(h.qstashSchedule.detail).slice(0, 160)}` : "not checked yet (needs QSTASH_TOKEN)"}
+              </div>
               <div className="mt-2 grid gap-1 sm:grid-cols-3" data-testid="ticks-by-source">
                 {Object.entries(h.ticksBySource).map(([src, at]) => {
                   const fresh = at && now - at.getTime() <= STALE_TICK_MIN * 60000;

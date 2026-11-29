@@ -40,6 +40,7 @@ export interface Health {
   fallbackConfigured: boolean;
   aiByProvider: Record<string, number>;
   recentErrors: { kind: string; at: Date; detail: unknown; test?: boolean }[];
+  qstashSchedule: { at: Date; ok: boolean; detail: unknown } | null;
 }
 
 function startOfIstDay(now = new Date()): Date {
@@ -79,6 +80,7 @@ export async function getHealth(db: DB): Promise<Health> {
     fallbackConfigured: !!env.OPENROUTER_API_KEY,
     aiByProvider: {},
     recentErrors: [],
+    qstashSchedule: null,
   };
   try {
     const now = new Date();
@@ -94,6 +96,8 @@ export async function getHealth(db: DB): Promise<Health> {
     base.lastTickSource = tick ? (tick.kind === "tick" ? ((tick.detail as { source?: string })?.source ?? "scheduler") : "piggyback") : null;
     base.lastScheduledTick = schedAt;
     base.tickStale = isStale(schedAt, now);
+    const [qs] = await db.select().from(systemEvents).where(eq(systemEvents.kind, "qstash_schedule")).orderBy(desc(systemEvents.createdAt)).limit(1);
+    base.qstashSchedule = qs ? { at: qs.createdAt, ok: qs.ok, detail: qs.detail } : null;
     base.lastWebhook = hook?.createdAt ?? null;
     base.lastWebhookOk = hook?.ok ?? null;
     const cnt = async (where: ReturnType<typeof and>) => Number((await db.select({ n: sql<number>`count(*)` }).from(messages).where(where))[0]?.n ?? 0);

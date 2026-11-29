@@ -219,6 +219,10 @@ export async function runTick(db: DB, opts: { source: string; runId?: string } =
 
   report.ms = Date.now() - started;
   await db.insert(systemEvents).values({ id: newId(), kind: opts.source === "piggyback" ? "tick_piggyback" : "tick", ok: report.errors.length === 0, detail: report, createdAt: new Date() });
+  await step("QStash schedule check", async () => {
+    const { ensureQstashSchedule } = await import("../qstash");
+    await ensureQstashSchedule(db);
+  });
   await step("stale-scheduler alert", async () => {
     const { maybeSendStaleAlert } = await import("../scheduler");
     await maybeSendStaleAlert(db);
