@@ -4,6 +4,7 @@ import { brandProfile, suppression, systemEvents } from "@/lib/db/schema";
 import { getSettings } from "@/lib/settings";
 import { formatIst } from "@/lib/format";
 import { Banner, Card, Empty } from "@/components/ui";
+import { UnderTheHood } from "@/components/UnderTheHood";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, adminConfigured, TIMER_BOUNDS, verifyAdminToken } from "@/lib/admin";
 
@@ -185,6 +186,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </ul>
         )}
       </Card>
+      <UnderTheHood />
     </div>
   );
 }

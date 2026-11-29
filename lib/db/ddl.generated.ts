@@ -28,5 +28,13 @@ export const DDL: string[] = [
   "CREATE TABLE IF NOT EXISTS \"rate_limits\" (\n\t\"key\" text PRIMARY KEY NOT NULL,\n\t\"window_start\" timestamp with time zone NOT NULL,\n\t\"count\" integer NOT NULL\n);",
   "CREATE TABLE IF NOT EXISTS \"run_suppression\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"run_id\" text NOT NULL,\n\t\"email\" text NOT NULL,\n\t\"reason\" text NOT NULL,\n\t\"source_message_id\" text,\n\t\"created_at\" timestamp with time zone NOT NULL\n);",
   "ALTER TABLE \"ai_calls\" ADD COLUMN IF NOT EXISTS \"provider\" text DEFAULT 'gemini' NOT NULL;",
-  "CREATE UNIQUE INDEX IF NOT EXISTS \"run_supp_run_email\" ON \"run_suppression\" USING btree (\"run_id\",\"email\");"
+  "CREATE UNIQUE INDEX IF NOT EXISTS \"run_supp_run_email\" ON \"run_suppression\" USING btree (\"run_id\",\"email\");",
+  "CREATE TABLE IF NOT EXISTS \"creator_notes\" (\n\t\"email\" text PRIMARY KEY NOT NULL,\n\t\"notes\" text,\n\t\"tags\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"updated_at\" timestamp with time zone NOT NULL\n);",
+  "CREATE TABLE IF NOT EXISTS \"escalation_resolutions\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"invitation_id\" text NOT NULL,\n\t\"decision\" text NOT NULL,\n\t\"note\" text,\n\t\"message_id\" text,\n\t\"decided_at\" timestamp with time zone NOT NULL,\n\t\"decided_by\" text DEFAULT 'Brand manager' NOT NULL,\n\tCONSTRAINT \"escalation_resolutions_invitation_id_unique\" UNIQUE(\"invitation_id\")\n);",
+  "CREATE TABLE IF NOT EXISTS \"post_deal\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"invitation_id\" text NOT NULL,\n\t\"product_sent_at\" timestamp with time zone,\n\t\"posted_at\" timestamp with time zone,\n\t\"post_url\" text,\n\t\"paid_at\" timestamp with time zone,\n\t\"updated_at\" timestamp with time zone NOT NULL,\n\tCONSTRAINT \"post_deal_invitation_id_unique\" UNIQUE(\"invitation_id\")\n);",
+  "ALTER TABLE \"brand_profile\" ADD COLUMN IF NOT EXISTS \"primary_color\" text;",
+  "ALTER TABLE \"brand_profile\" ADD COLUMN IF NOT EXISTS \"initials\" text;",
+  "ALTER TABLE \"messages\" ADD COLUMN IF NOT EXISTS \"read_at\" timestamp with time zone;",
+  "ALTER TABLE \"runs\" ADD COLUMN IF NOT EXISTS \"display_name\" text;",
+  "ALTER TABLE \"runs\" ADD COLUMN IF NOT EXISTS \"budget\" integer;"
 ];

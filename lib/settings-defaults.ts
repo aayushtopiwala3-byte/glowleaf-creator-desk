@@ -11,6 +11,10 @@ export const DEFAULT_SETTINGS = {
   sandbox_reminder_after_min: 2,
   sandbox_no_response_after_min: 2,
   sandbox_run_deadline_min: 15,
+  /** V3 §6.4: warn when posting is due less than this many days after the product was sent. */
+  review_window_days: 14,
+  /** V3 §6.5: morning digest email (off by default so it never sends during grading). */
+  digest_enabled: false,
 } as const;
 
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;

@@ -1,53 +1,104 @@
 import type { ReactNode } from "react";
+import type { FounderKey } from "@/lib/ui/copy";
+import { IconAlert, IconChat, IconCheck, IconClock, IconLock, IconMoon, IconOut, LeafArt } from "./icons";
 
-const STATUS_STYLE: Record<string, string> = {
-  CONFIRMED: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  DECLINED: "bg-stone-100 text-stone-700 border-stone-200",
-  NO_RESPONSE: "bg-amber-100 text-amber-800 border-amber-200",
-  ESCALATED: "bg-violet-100 text-violet-800 border-violet-200",
-  INVITED: "bg-sky-100 text-sky-800 border-sky-200",
-  COUNTERED: "bg-sky-100 text-sky-800 border-sky-200",
-  CLARIFYING: "bg-sky-100 text-sky-800 border-sky-200",
-  PENDING: "bg-sky-100 text-sky-800 border-sky-200",
-  ACTIVE: "bg-sky-100 text-sky-800 border-sky-200",
-  COMPLETE: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  REJECTED: "bg-red-100 text-red-800 border-red-200",
-  sent: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  simulated: "bg-slate-100 text-slate-700 border-slate-200",
-  queued: "bg-sky-100 text-sky-800 border-sky-200",
-  sending: "bg-sky-100 text-sky-800 border-sky-200",
-  failed: "bg-red-100 text-red-800 border-red-300",
-  blocked: "bg-red-100 text-red-800 border-red-300",
-  bounced: "bg-red-100 text-red-800 border-red-300",
-  processed: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  ignored: "bg-stone-100 text-stone-600 border-stone-200",
-  late: "bg-amber-100 text-amber-800 border-amber-200",
-  unmatched: "bg-red-100 text-red-800 border-red-300",
-  queued_for_ai: "bg-amber-100 text-amber-800 border-amber-200",
-  received: "bg-sky-100 text-sky-800 border-sky-200",
-  live: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  sandbox: "bg-amber-100 text-amber-800 border-amber-200",
-  open: "bg-violet-100 text-violet-800 border-violet-200",
-  resolved: "bg-stone-100 text-stone-700 border-stone-200",
+// ---- Founder status pill: icon + word, never colour alone (V3 §4.1) ---------------------------
+const STATUS_TONE: Record<FounderKey, string> = {
+  waiting: "bg-lilac-bg text-lilac",
+  talking: "bg-honey-bg text-honey",
+  needs: "bg-coral-bg text-coral",
+  locked: "bg-leaf-soft text-leaf",
+  passed: "bg-pebble-bg text-pebble",
+  noreply: "bg-mist-bg text-mist",
+  handled: "bg-pebble-bg text-pebble",
+};
+const STATUS_ICON: Record<FounderKey, (p: { className?: string }) => ReactNode> = {
+  waiting: IconClock,
+  talking: IconChat,
+  needs: IconAlert,
+  locked: IconLock,
+  passed: IconOut,
+  noreply: IconMoon,
+  handled: IconCheck,
+};
+
+export function StatusPill({ status, label, size = "sm" }: { status: FounderKey; label: string; size?: "sm" | "md" }) {
+  const Icon = STATUS_ICON[status];
+  return (
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full font-semibold ${size === "md" ? "px-3 py-1 text-sm" : "px-2 py-0.5 text-xs"} ${STATUS_TONE[status]}`}>
+      <Icon className="shrink-0" />
+      {label}
+    </span>
+  );
+}
+
+export function CampaignPill({ status, practice }: { status: string; practice?: boolean }) {
+  const map: Record<string, [string, string]> = {
+    ACTIVE: ["Live", "bg-leaf-soft text-leaf"],
+    COMPLETE: ["Wrapped", "bg-pebble-bg text-pebble"],
+    REJECTED: ["Rejected", "bg-coral-bg text-coral"],
+  };
+  const [label, cls] = map[status] ?? [status, "bg-pebble-bg text-pebble"];
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>
+        {status === "ACTIVE" && <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />}
+        {label}
+      </span>
+      {practice && <span className="rounded-full bg-apricot-soft px-2.5 py-0.5 text-xs font-semibold text-ink">Practice</span>}
+    </span>
+  );
+}
+
+// ---- Legacy badge (engine words) — used by the "under the hood" pages ----------------------------
+const BADGE_STYLE: Record<string, string> = {
+  CONFIRMED: "bg-leaf-soft text-leaf",
+  DECLINED: "bg-pebble-bg text-pebble",
+  NO_RESPONSE: "bg-mist-bg text-mist",
+  ESCALATED: "bg-coral-bg text-coral",
+  INVITED: "bg-lilac-bg text-lilac",
+  COUNTERED: "bg-honey-bg text-honey",
+  CLARIFYING: "bg-honey-bg text-honey",
+  PENDING: "bg-lilac-bg text-lilac",
+  ACTIVE: "bg-leaf-soft text-leaf",
+  COMPLETE: "bg-pebble-bg text-pebble",
+  REJECTED: "bg-coral-bg text-coral",
+  sent: "bg-leaf-soft text-leaf",
+  simulated: "bg-mist-bg text-mist",
+  queued: "bg-lilac-bg text-lilac",
+  sending: "bg-lilac-bg text-lilac",
+  failed: "bg-coral-bg text-coral",
+  blocked: "bg-coral-bg text-coral",
+  bounced: "bg-coral-bg text-coral",
+  processed: "bg-leaf-soft text-leaf",
+  ignored: "bg-pebble-bg text-pebble",
+  late: "bg-honey-bg text-honey",
+  unmatched: "bg-coral-bg text-coral",
+  queued_for_ai: "bg-honey-bg text-honey",
+  received: "bg-lilac-bg text-lilac",
+  live: "bg-leaf-soft text-leaf",
+  sandbox: "bg-apricot-soft text-ink",
+  open: "bg-coral-bg text-coral",
+  resolved: "bg-pebble-bg text-pebble",
 };
 
 export function Badge({ children, tone, title }: { children: ReactNode; tone?: string; title?: string }) {
   const key = tone ?? (typeof children === "string" ? children : "");
   return (
-    <span title={title} className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap ${STATUS_STYLE[key] ?? "bg-stone-100 text-stone-700 border-stone-200"}`}>
+    <span title={title} className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${BADGE_STYLE[key] ?? "bg-pebble-bg text-pebble"}`}>
       {children}
     </span>
   );
 }
 
-export function Card({ title, subtitle, children, right, className = "" }: { title?: ReactNode; subtitle?: ReactNode; children: ReactNode; right?: ReactNode; className?: string }) {
+export function Card({ title, subtitle, children, right, className = "", id }: { title?: ReactNode; subtitle?: ReactNode; children: ReactNode; right?: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={`card p-4 sm:p-5 ${className}`}>
+    <section id={id} className={`card p-5 sm:p-6 ${className}`}>
       {(title || right) && (
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
           <div>
-            {title && <h2 className="text-base font-semibold text-stone-900">{title}</h2>}
-            {subtitle && <p className="mt-0.5 text-sm text-stone-600">{subtitle}</p>}
+            {title && <h2 className="font-display text-xl font-semibold text-ink">{title}</h2>}
+            {subtitle && <p className="mt-1 text-sm text-ink-soft">{subtitle}</p>}
           </div>
           {right}
         </div>
@@ -58,26 +109,32 @@ export function Card({ title, subtitle, children, right, className = "" }: { tit
 }
 
 export function Stat({ label, value, hint, tone = "default" }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "default" | "good" | "warn" | "bad" }) {
-  const color = tone === "good" ? "text-emerald-700" : tone === "warn" ? "text-amber-700" : tone === "bad" ? "text-red-700" : "text-stone-900";
+  const color = tone === "good" ? "text-leaf" : tone === "warn" ? "text-honey" : tone === "bad" ? "text-coral" : "text-ink";
   return (
-    <div className="rounded-lg border border-stone-200 bg-white px-3 py-2.5">
+    <div className="rounded-2xl border border-line bg-paper px-4 py-3">
       <div className="label">{label}</div>
-      <div className={`mt-1 text-xl font-semibold ${color}`}>{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-stone-500">{hint}</div>}
+      <div className={`tabular mt-1 font-display text-2xl font-semibold ${color}`}>{value}</div>
+      {hint && <div className="mt-0.5 text-xs text-ink-soft">{hint}</div>}
     </div>
   );
 }
 
 export function Banner({ tone, children }: { tone: "red" | "amber" | "green" | "blue"; children: ReactNode }) {
   const cls = {
-    red: "border-red-300 bg-red-50 text-red-900",
-    amber: "border-amber-300 bg-amber-50 text-amber-900",
-    green: "border-emerald-300 bg-emerald-50 text-emerald-900",
-    blue: "border-sky-300 bg-sky-50 text-sky-900",
+    red: "border-coral/25 bg-coral-bg text-coral",
+    amber: "border-honey/20 bg-honey-bg text-honey",
+    green: "border-leaf/20 bg-leaf-soft text-leaf",
+    blue: "border-lilac/20 bg-lilac-bg text-lilac",
   }[tone];
-  return <div className={`rounded-lg border px-3 py-2 text-sm ${cls}`}>{children}</div>;
+  return <div className={`rounded-2xl border px-4 py-2.5 text-sm ${cls}`}>{children}</div>;
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg border border-dashed border-stone-300 bg-stone-50 px-4 py-6 text-center text-sm text-stone-600">{children}</div>;
+export function Empty({ children, art, action }: { children: ReactNode; art?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-line bg-cream/60 px-4 py-8 text-center text-sm text-ink-soft">
+      {art ?? <LeafArt className="h-14 w-20" />}
+      <div className="max-w-md">{children}</div>
+      {action}
+    </div>
+  );
 }

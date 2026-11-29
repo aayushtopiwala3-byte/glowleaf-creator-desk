@@ -9,6 +9,9 @@ export const brandProfile = pgTable("brand_profile", {
   signature: text("signature").notNull(),
   timezone: text("timezone").notNull(),
   isActive: boolean("is_active").notNull().default(true),
+  /** V3: brand theme (primary colour must pass WCAG AA with white text) and logo initials. */
+  primaryColor: text("primary_color"),
+  initials: text("initials"),
 });
 
 export const runs = pgTable("runs", {
@@ -31,6 +34,9 @@ export const runs = pgTable("runs", {
   summaryCopyTo: text("summary_copy_to"),
   aiCostUsd: doublePrecision("ai_cost_usd").notNull().default(0),
   aiCeilingHit: boolean("ai_ceiling_hit").notNull().default(false),
+  /** V3: human campaign name (most common `campaign` value) and an optional budget in ₹. */
+  displayName: text("display_name"),
+  budget: integer("budget"),
 });
 
 export const creators = pgTable("creators", {
@@ -121,6 +127,8 @@ export const messages = pgTable(
     attempts: integer("attempts").notNull().default(0),
     cleanedText: text("cleaned_text"),
     firstAiAttemptAt: ts("first_ai_attempt_at"),
+    /** V3: when the manager first opened this reply (Messages "unread"). */
+    readAt: ts("read_at"),
     createdAt: ts("created_at").notNull(),
     sentAt: ts("sent_at"),
   },
@@ -282,4 +290,34 @@ export const rateLimits = pgTable("rate_limits", {
   key: text("key").primaryKey(),
   windowStart: ts("window_start").notNull(),
   count: integer("count").notNull(),
+});
+
+/** V3 §6.3: the manager's one-tap decision on an escalation. The summary status stays ESCALATED. */
+export const escalationResolutions = pgTable("escalation_resolutions", {
+  id: text("id").primaryKey(),
+  invitationId: text("invitation_id").notNull().unique(),
+  decision: text("decision").notNull(), // approved | declined | self
+  note: text("note"),
+  messageId: text("message_id"),
+  decidedAt: ts("decided_at").notNull(),
+  decidedBy: text("decided_by").notNull().default("Brand manager"),
+});
+
+/** V3 §6.4: after the yes — product sent → posted → paid. */
+export const postDeal = pgTable("post_deal", {
+  id: text("id").primaryKey(),
+  invitationId: text("invitation_id").notNull().unique(),
+  productSentAt: ts("product_sent_at"),
+  postedAt: ts("posted_at"),
+  postUrl: text("post_url"),
+  paidAt: ts("paid_at"),
+  updatedAt: ts("updated_at").notNull(),
+});
+
+/** V3 §6.1: the founder's notes and tags on a creator (keyed by email). */
+export const creatorNotes = pgTable("creator_notes", {
+  email: text("email").primaryKey(),
+  notes: text("notes"),
+  tags: jsonb("tags").notNull().default([]),
+  updatedAt: ts("updated_at").notNull(),
 });
