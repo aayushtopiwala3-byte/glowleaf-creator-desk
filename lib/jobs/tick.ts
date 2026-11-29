@@ -223,6 +223,10 @@ export async function runTick(db: DB, opts: { source: string; runId?: string } =
     const { ensureQstashSchedule } = await import("../qstash");
     await ensureQstashSchedule(db);
   });
+  await step("morning digest", async () => {
+    const { maybeSendDigest } = await import("./digest");
+    await maybeSendDigest(db);
+  });
   await step("stale-scheduler alert", async () => {
     const { maybeSendStaleAlert } = await import("../scheduler");
     await maybeSendStaleAlert(db);

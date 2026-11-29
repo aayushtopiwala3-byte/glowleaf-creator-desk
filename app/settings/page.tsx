@@ -8,6 +8,7 @@ import { brandProfile, suppression, systemEvents } from "@/lib/db/schema";
 import { getSettings } from "@/lib/settings";
 import { ADMIN_COOKIE, adminConfigured, TIMER_BOUNDS, verifyAdminToken } from "@/lib/admin";
 import { istWhen } from "@/lib/ui/copy";
+import { lastDigestAt } from "@/lib/jobs/digest";
 import { Banner, Card, Empty } from "@/components/ui";
 import { UnderTheHood } from "@/components/UnderTheHood";
 import { IconLock } from "@/components/icons";
@@ -46,6 +47,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const db = await getDb();
   const s = await getSettings(db);
   const brand = (await db.select().from(brandProfile).where(eq(brandProfile.isActive, true)))[0];
+  const lastDigest = await lastDigestAt(db).catch(() => null);
   const supp = await db.select().from(suppression).where(isNull(suppression.liftedAt)).orderBy(desc(suppression.createdAt));
   const lifted = (await db.select().from(suppression).orderBy(desc(suppression.createdAt)).limit(50)).filter((x) => x.liftedAt);
   const changes = await db.select().from(systemEvents).where(eq(systemEvents.kind, "settings_change")).orderBy(desc(systemEvents.createdAt)).limit(10);
@@ -170,7 +172,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <input type="checkbox" name="digest_enabled" defaultChecked={s.digest_enabled} className="mt-1 h-4 w-4 accent-[var(--leaf)]" />
               <span>
                 <span className="font-semibold text-ink">Email me a digest every morning at 9:00 AM IST</span>
-                <span className="block text-sm text-ink-soft">Off by default. Goes to the manager addresses on your campaigns.</span>
+                <span className="block text-sm text-ink-soft">Off by default. Goes to the manager addresses on your live campaigns from the last 60 days; practice campaigns aren&apos;t counted.</span>
+                <span className="mt-1 block text-xs text-ink-soft" data-testid="digest-last">{lastDigest ? `Last digest: ${istWhen(lastDigest)}` : "No digest sent yet."}</span>
               </span>
             </label>
             <button className="btn btn-primary mt-3">Save</button>

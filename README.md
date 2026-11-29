@@ -50,7 +50,7 @@ INV-003 | NO_RESPONSE | -
 INV-004 | ESCALATED | -
 ```
 
-**Beyond the brief (V3 founder features):** creator memory with a code-computed fee insight and notes/tags (`/creators`) · optional campaign budget with locked / best case / worst case and an over-budget warning · decide in one tap · post-deal tracker with an overdue flag and a skincare "review window" nudge · Messages grouped by creator with Needs you / Unread / Failed filters. The UI speaks founder (*Waiting, Talking, Needs you, Locked, Passed, No reply*); emails and the API keep the brief's statuses.
+**Beyond the brief (V3 founder features):** creator memory with a code-computed fee insight and notes/tags (`/creators`) · optional campaign budget with locked / best case / worst case and an over-budget warning · decide in one tap · post-deal tracker with an overdue flag and a skincare "review window" nudge · Messages grouped by creator with Needs you / Unread / Failed filters. · an optional **morning digest** at 9:00 AM IST (off by default; D52). The UI speaks founder (*Waiting, Talking, Needs you, Locked, Passed, No reply*); emails and the API keep the brief's statuses.
 
 ## How to test it
 

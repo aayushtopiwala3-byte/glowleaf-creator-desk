@@ -3,13 +3,15 @@
 
 import { findMoneyMentions } from "../roster/money";
 import { isReservedDomain } from "./reserved";
-import { ADMIN_ALERT_SUBJECT_PREFIX, escalationSubject, REJECTION_SUBJECT, SUMMARY_SUBJECT } from "./subjects";
+import { ADMIN_ALERT_SUBJECT_PREFIX, DIGEST_SUBJECT_PREFIX, escalationSubject, REJECTION_SUBJECT, SUMMARY_SUBJECT } from "./subjects";
 
 export type OutKind =
   | "invite" | "counter" | "clarification" | "reminder" | "confirmation" | "polite_no" | "thanks" | "holding"
   | "escalation" | "summary" | "rejection" | "admin_alert"
   /** V3 §6.3: the manager's one-tap reply to an escalated creator (approve / decline politely). */
-  | "decision_reply";
+  | "decision_reply"
+  /** V3 §6.5: the optional morning digest (manager mail, off by default). */
+  | "digest";
 
 export const CREATOR_KINDS: OutKind[] = ["invite", "counter", "clarification", "reminder", "confirmation", "polite_no", "thanks", "holding", "decision_reply"];
 export const MAX_CREATOR_EMAILS = 6;
@@ -65,7 +67,7 @@ const HOLDING_FORBIDDEN = [
 export function runGuard(g: GuardInput): GuardResult {
   const checks: GuardCheck[] = [];
   const isCreator = CREATOR_KINDS.includes(g.kind);
-  const isManagerMail = g.kind === "escalation" || g.kind === "summary" || g.kind === "rejection" || g.kind === "admin_alert";
+  const isManagerMail = g.kind === "escalation" || g.kind === "summary" || g.kind === "rejection" || g.kind === "admin_alert" || g.kind === "digest";
 
   // 1. Rejected runs may only send the rejection notice (to managers).
   checks.push({
@@ -112,6 +114,9 @@ export function runGuard(g: GuardInput): GuardResult {
   } else if (g.kind === "admin_alert") {
     subjectOk = g.subject.startsWith(ADMIN_ALERT_SUBJECT_PREFIX);
     subjectDetail = subjectOk ? "operator alert subject" : `must start with "${ADMIN_ALERT_SUBJECT_PREFIX}"`;
+  } else if (g.kind === "digest") {
+    subjectOk = g.subject.startsWith(DIGEST_SUBJECT_PREFIX) && !/[\r\n]/.test(g.subject);
+    subjectDetail = subjectOk ? "morning digest subject" : `must start with "${DIGEST_SUBJECT_PREFIX}"`;
   } else if (g.kind === "rejection") {
     subjectOk = g.subject === REJECTION_SUBJECT;
     subjectDetail = subjectOk ? "rejection subject" : `must be "${REJECTION_SUBJECT}"`;
