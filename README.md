@@ -203,7 +203,7 @@ All decisions are in [`DECISIONS.md`](DECISIONS.md): D1–D17 as given in the bu
 ### How the scheduler is wired
 Two independent schedulers, so one failing never stalls a run (D38):
 1. **cron-job.org** — job every 2 minutes, `POST https://glowleaf-creator-desk.vercel.app/api/tick` (no secret needed; ticks are idempotent and throttled to one per 30 s).
-2. **Upstash QStash** — `QSTASH_TOKEN=… NEXT_PUBLIC_SITE_URL=… npx tsx scripts/create-qstash-schedule.ts` creates a 2-minute schedule to the signed `/api/cron/tick` (also accepts `Authorization: Bearer $CRON_SECRET`).
+2. **Upstash QStash** — set `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` (and `QSTASH_URL`) in Vercel; the app then creates and maintains its own 2-minute schedule to the signed `/api/cron/tick` (checked every 6 h, fixed schedule id; status on `/health`). `scripts/create-qstash-schedule.ts` does the same from a machine that has the token.
 3. GitHub Actions (`.github/workflows/tick.yml`, every 5 min) is a backup only — GitHub delays or skips scheduled workflows.
 
 `/health` shows the last tick per source; if no scheduler has ticked for 16 minutes, one alert per hour goes to `ADMIN_ALERT_EMAIL`. Each tick: Gmail IMAP poll (if that provider is used) → scheduled sandbox replies → queued AI retries → timers and the deadline sweep → summaries → re-dispatch of any queued email. Page loads and `GET /api/runs/*` piggyback the same tick (throttled to once per 30 s), so a missed schedule never stalls a run. A scheduled tick older than 6 min shows a red banner on every page.
