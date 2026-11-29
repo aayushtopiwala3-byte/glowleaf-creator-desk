@@ -58,5 +58,5 @@ export async function GlobalBanners() {
       </Banner>,
     );
   if (!items.length) return null;
-  return <div className="space-y-2" role="status">{items}</div>;
+  return <div className="space-y-2" role="status" data-testid="global-banners">{items}</div>;
 }

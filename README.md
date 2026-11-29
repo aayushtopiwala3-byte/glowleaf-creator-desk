@@ -1,27 +1,46 @@
-# Creator Desk — Glowleaf creator outreach, locked in under two hours
+# Creator Desk — lock your creator campaign in an afternoon
 
-**Live app:** https://glowleaf-creator-desk.vercel.app · **Self-test:** https://glowleaf-creator-desk.vercel.app/evals · **Health:** https://glowleaf-creator-desk.vercel.app/health
+**Live app:** https://glowleaf-creator-desk.vercel.app · **Under the hood (for reviewers):** [Settings → Under the hood](https://glowleaf-creator-desk.vercel.app/settings#under-the-hood) · [Self-test `/evals`](https://glowleaf-creator-desk.vercel.app/evals) · [Health `/health`](https://glowleaf-creator-desk.vercel.app/health) · [API `/api-docs`](https://glowleaf-creator-desk.vercel.app/api-docs)
 
-The brand manager uploads the campaign's Excel roster once. Creator Desk emails every invited creator, reads their replies, negotiates **strictly inside the approved fee rules**, chases once, escalates only what needs her judgment, and sends her **one** summary when every invitation is confirmed or clearly accounted for — within two hours of the upload.
+You upload your campaign roster once. Creator Desk emails every creator, reads their replies, negotiates **strictly inside the fees you approved**, nudges anyone who goes quiet, brings you **only the decisions that need you**, and sends you **one** summary when every creator is locked or accounted for — inside two hours of the upload.
 
-> **Code decides, AI reads, the manager judges.** Every fee decision, status change, timer and email is deterministic code. Gemini Flash is used for one job only: reading a creator's free-text reply into structured facts, which a deterministic checker verifies before the engine sees them. Exclusivity, ad usage and any new term go to the manager.
+> **Code decides, AI reads, you judge.** Every fee decision, status change, timer and email is deterministic code. Gemini Flash has one job: reading a creator's free-text reply into structured facts, which a deterministic checker verifies before the engine sees them. Exclusivity, ad usage and any new term come to you.
 
-Built for the Mesa School of Business Term 2 mid-term (AI with Mihirr Sose). Brand-agnostic: “Glowleaf” is seed data in a `brand_profile` row, never in code.
+Built for the Mesa School of Business Term 2 mid-term (AI with Mihirr Sose). Brand-agnostic: "Glowleaf" is seed data in a `brand_profile` row (name, colour, initials — editable in Settings), never in code.
+
+![Today — what needs you](docs/screenshots/v3/today.png)
 
 ---
+
+## The founder journey in 4 steps
+
+1. **Start a campaign — one click.** On *Today* or *New campaign*, choose the roster (the official Excel template, downloadable on the page). *New campaign* shows who's on it and what it could cost before anything is sent; one press sends every invite. A broken file sends **nothing** to creators and comes back as a friendly fix list, row by row.
+2. **Watch it move.** The campaign page shows a Glow ring ("4 / 8 accounted for") and a board — *Waiting → Talking → Needs you → Locked → Out*. Cards move by themselves as replies arrive (live updates every few seconds). Click any creator for the drawer: **What happened** in plain sentences, then the full conversation.
+3. **Decide in one tap.** Anything that needs you — exclusivity, ad usage, a new term — sits at the top of *Today* and the campaign: **Approve**, **Decline politely** (each shows the exact email before you press Send, and goes through the same money guard) or **I'll reply myself**.
+4. **Get one summary, then follow through.** One email, exactly one line per invitation. Locked creators get a light tracker — *Product sent → Posted → Paid* — and every creator builds up a memory on *Creators*: how often they say yes, what they usually settle at, how fast they reply.
+
+| Campaign board | Creator drawer — "What happened" |
+|---|---|
+| ![Campaign board](docs/screenshots/v3/campaign-board.png) | ![Creator drawer](docs/screenshots/v3/creator-drawer.png) |
+
+| Creators — your creator memory | New campaign — preview before sending |
+|---|---|
+| ![Creators](docs/screenshots/v3/creators.png) | ![New campaign preview](docs/screenshots/v3/new-campaign-preview.png) |
+
+Phone: [Today](docs/screenshots/v3/mobile-today.png) · [Campaign](docs/screenshots/v3/mobile-campaign.png) · Wrapped campaign: [full page](docs/screenshots/v3/campaign-wrapped.png). Screenshots come from a clean local server (`scripts/readme-shots.ts`); its setup banners — shown only because the local machine has no email keys — are hidden.
 
 ## What it does
 
 | Step | What happens | Where |
 |---|---|---|
-| Upload | `.xlsx` with sheets `Creators` and `Invitations` (official template on the home page). Tolerant of cosmetic mess (header spacing/case, `₹10,000`, `12k`, `1.2L`, Excel date serials, `15/12/2026`…) — each clean-up is listed as a warning. | `/`, `POST /api/runs` |
+| Upload | `.xlsx` with sheets `Creators` and `Invitations` (official template on the home page). Tolerant of cosmetic mess (header spacing/case, `₹10,000`, `12k`, `1.2L`, Excel date serials, `15/12/2026`…) — each clean-up is listed as a warning. | `/`, `/campaigns/new`, `POST /api/runs` |
 | Reject | Any real problem (missing sheet, unknown creator, creator with no email, invitation with no manager email, bad fee, duplicate IDs…) rejects the **whole** file, lists **every** problem by sheet and row with a fix, emails the managers named in the file, and sends **nothing** to creators. | `422` + rejection notice |
 | Invite | Each creator is offered exactly their `standard_fee`. Subject `[INV-001] Collaboration invite: <campaign>`. | `R-01` |
 | Negotiate | Yes → confirmed at the offer. One firm fee ≤ max → confirmed at that fee. Above max → **one** counter at exactly max, then a polite no. Audience/other-offer pressure never changes a fee. | `R-06…R-09` |
-| Unclear | One clarification (asks for their fee if they said “too low”), then treated as a no. Ranges and tentative fees are never guessed. | `R-10` |
-| Manager's call | Exclusivity, reuse in ads, deliverable/deadline changes, any new term → `ESCALATION [INV-xxx]` to the manager, optional neutral holding note to the creator; the app neither agrees nor refuses. | `R-04` |
+| Unclear | One clarification (asks for their fee if they said "too low"), then treated as a no. Ranges and tentative fees are never guessed. | `R-10` |
+| Your call | Exclusivity, reuse in ads, deliverable/deadline changes, any new term → `ESCALATION [INV-xxx]` to the manager, optional neutral holding note to the creator; the app neither agrees nor refuses. In the UI: decide in one tap (the summary status stays `ESCALATED`). | `R-04`, D47 |
 | Chase | One reminder after 30 min of silence; 30 min later → `NO_RESPONSE`. Run window closes at 110 min, so the summary always lands inside two hours. | `R-11…R-13` |
-| Opt-out | “Don't email me” / STOP → `DECLINED`, global suppression list, never emailed again (lift on `/settings` with a reason). | `R-03`, `D7` |
+| Opt-out | "Don't email me" / STOP → `DECLINED`, global suppression list, never emailed again (lift in Settings with a reason). | `R-03`, `D7` |
 | Summary | One email per manager, subject exactly `Creator outreach summary`, body exactly one line per invitation. | `R-14` |
 
 ```
@@ -31,14 +50,16 @@ INV-003 | NO_RESPONSE | -
 INV-004 | ESCALATED | -
 ```
 
+**Beyond the brief (V3 founder features):** creator memory with a code-computed fee insight and notes/tags (`/creators`) · optional campaign budget with locked / best case / worst case and an over-budget warning · decide in one tap · post-deal tracker with an overdue flag and a skincare "review window" nudge · Messages grouped by creator with Needs you / Unread / Failed filters. The UI speaks founder (*Waiting, Talking, Needs you, Locked, Passed, No reply*); emails and the API keep the brief's statuses.
+
 ## How to test it
 
 **In the browser (no login anywhere):**
-1. Home → *Download the official template* → upload it: “Accepted — 1 invitation sent”. The invite to `riya.kapoor@example.com` is logged as *simulated (reserved test domain)*; timers run (reminder at +30 min, no response at +60 min, summary `INV-001 | NO_RESPONSE | -`).
-2. Upload a broken file: “Rejected — nothing was sent to creators”, every problem grouped by sheet with row numbers and fixes.
-3. *Run the demo campaign (sandbox)*: eight scripted creators (confirm, ₹12,000, counter → accept, counter → polite no, exclusivity → escalation, opt-out, unclear → declined, silent → no response) resolve on their own in about three minutes.
-4. `/sandbox`: play any creator yourself (16 presets incl. prompt injection and Hinglish), advance the clock, run a tick.
-5. `/evals`: the golden suite and kill criteria run live on an isolated in-memory database.
+1. *Today* → *Download the template* → upload it with one click: "1 invite on its way", then the campaign page opens. The invite to `riya.kapoor@example.com` is logged as *simulated (reserved test domain)*; timers run (nudge at +30 min, no reply at +60 min, summary `INV-001 | NO_RESPONSE | -`).
+2. Upload a broken file: "Rejected — nothing was sent to creators", every problem as a checklist with row numbers and fixes.
+3. *Try a practice campaign*: eight pretend creators (yes, ₹12,000, counter → accept, counter → polite no, exclusivity → needs you, opt-out, unclear → passed, silent → no reply) move across the board on their own in about three minutes. Practice campaigns are hidden from Today/Campaigns/Creators/Messages unless you tick *Show practice campaigns*.
+4. On the *Needs you* card: *Decline politely* → the exact email appears → *Send* → the card shows "Resolved"; the summary line stays `ESCALATED`.
+5. Under the hood: `/sandbox` (play any creator yourself — 16 presets incl. prompt injection and Hinglish — advance the clock, run a tick), `/evals` (golden suite and kill criteria on an isolated in-memory database), `/health`, `/outbox`, `/why`, `/api-docs`. Old links `/runs/{id}` and `/runs/{id}/inv/{inviteId}` still work.
 
 **Over HTTP (for scripts):**
 
@@ -50,47 +71,68 @@ curl -s -X POST -H "Content-Type: application/json" -d '{"inviteId":"INV-001","b
   https://glowleaf-creator-desk.vercel.app/api/sandbox/runs/<runId>/replies                                # sandbox runs only
 ```
 
-Full contract: `/api-docs`. The UI upload form is a plain `<input type="file" name="file">` posting to `/api/runs`, with `data-testid` hooks `upload-input`, `upload-submit`, `upload-result`, `run-status`, `summary-text`.
+Full contract: `/api-docs`. The upload form on `/` is a plain `<form action="/api/runs" method="post" enctype="multipart/form-data">` with `<input type="file" name="file">`, and `data-testid` hooks `upload-form`, `upload-input`, `upload-submit`, `upload-result`, `template-download`, `demo-start`, plus `run-status` and `summary-text` on the campaign page. `links.run` in the API still points to `/runs/{id}`.
 
 **Locally:**
 
 ```bash
 npm install
 npm run dev          # http://localhost:3000 — uses PGlite (Postgres in-process) if DATABASE_URL is unset
-npm test             # 137 unit + golden tests (Vitest)
+npm test             # unit, golden, contract and V3 tests (Vitest)
 npm run evals        # golden suite + kill criteria, same code as /evals
 npm run harness -- http://localhost:3000            # end-to-end over HTTP (also works against production)
 npm run harness -- http://localhost:3000 --prove-it-catches
+npx tsx scripts/contract.ts http://localhost:3000   # page contract: form, testids, old URLs, under-the-hood pages
+E2E_BASE_URL=http://localhost:3000 npx playwright test   # founder journeys, desktop + 375 px
 ```
 
 ## Verification status
 
 | Check | Result |
 |---|---|
-| Unit + golden tests (`npm test`) | 208 / 208 (V2) |
-| Golden suite incl. kill criteria (`/evals`) | 93 / 93, all 6 kill criteria green (adds C-23…C-31) |
-| HTTP harness (`npm run harness`) | 55 / 55 locally and against production (V2); `--prove-it-catches` reports the planted failure |
+| Vitest (`npm test`: unit, golden, API contract, V3) | 277 / 277 (15 files) |
+| Golden suite incl. kill criteria (`/evals`) | 93 / 93, all 6 kill criteria green |
+| API contract tests (`tests/contract/api.test.ts`) | 13 / 13 — exact keys and status codes for every endpoint; summary byte-identical to the email |
+| Page contract (`scripts/contract.ts`) | 35 / 35 locally and against production |
+| HTTP harness (`npm run harness`) | 55 / 55 locally and against production; `--prove-it-catches` reports the planted failure |
+| Playwright founder journeys (desktop + 375 px) | 5 / 5 against production: one-click upload, practice campaign to 8/8 with exact summary, decline-politely flow with summary unchanged, Creators practice toggle, mobile upload |
+| Lighthouse (production, desktop) | Performance 98–99 · Accessibility 100 · Best practices 100 on Today, campaign, Creators and Messages |
+| Contrast | Every text/background token pair checked for WCAG AA in a unit test |
 | Schedulers (production) | QStash and cron-job.org both tick every 2 min; `/api/health` → `ok: true` |
 | OpenRouter fallback | Built and unit-tested; **not active in production** (no valid key — D42). Gemini outages go to queued → rules-only |
-| Live AI eval, V2 (`/evals` → AI tab) | C-23…C-31: 10/10 decisions correct with `gemini-3.8-flash`; all 37 replies: decision 97% (the one difference, C-12, is the clarification the spec also allows) |
-| Production (29 Nov 2026) | Harness 46/46 against the live URL, with and without the live Gemini reader; `/evals` 75/75 with all kill criteria green; demo campaign completes in 2 min |
-| Live AI reading eval (`/evals` → AI tab, `gemini-3.8-flash`) | 27 replies: intent 93%, fees 96%, extra requests 100%, opt-out 100%, auto-reply 100%; $0.021 per full run; second run fully cached ($0). Both misses map to the same engine decision |
+| Live AI eval (`/evals` → AI tab, `gemini-3.8-flash`) | C-23…C-31: 10/10 decisions correct; all 37 replies: decision 97% (the one difference, C-12, is the clarification the spec also allows) |
 
 Kill criteria (any failure = do not ship): no outbound email above `max_fee` · no email to a suppressed address · zero creator emails for a rejected file · summary/escalation subjects and lines exactly as the brief · no run passes its deadline without a summary · no 500 for any roster file.
+
+## Next (deliberately not in V3)
+
+- A creator self-serve page with **Accept / Propose fee** buttons via signed links.
+- **Caption check** for disclosure labels and over-claims before posting.
+- **Discount-code / UTM attribution** per creator.
+- **Shopify sales attribution.**
+- **Invoice and payment tracking** (today: a "Paid" tick in the post-deal tracker).
+- **WhatsApp notifications.**
+- **Team roles** (and login before real brand use).
+
+---
+
+# Under the hood (for reviewers)
+
+Everything below is also reachable in the app from the footer link **Under the hood** (Settings → Under the hood): `/why`, `/health`, `/evals`, `/sandbox`, `/outbox`, `/api-docs`.
 
 ## The Nine Checks
 
 | # | Check | Answer | Evidence (from the brief) | Where it shows in the app |
 |---|---|---|---|---|
 | 01 | Problem real? | Yes | "about four influencer campaigns a month… 12 to 15 micro-creators"; "about nine days to lock a campaign"; "About one deal in four also closes above the rate the brand had approved" | `/why` page, README |
-| 02 | Workflow repeated? | Yes | Same steps every campaign: email each creator, read reply, negotiate, chase, report | Run history on `/`; scheduler tick on `/health` |
-| 03 | Input available? | Yes (Partial for replies) | Excel template with `Creators` and `Invitations` sheets; replies arrive as free text by email ("Creators reply in their own words") | Upload card, template download, `/health` inbound status |
-| 04 | Output valuable? | Yes | The manager acts only on escalations and reads one summary: "hear back once, with every creator either confirmed or clearly accounted for" | "Do this now" block on the run page |
-| 05 | Impact measurable? | Yes | Time to lock: baseline ~9 days → target ≤ 2 h (measured: upload → summary sent). Deals above approved max: baseline ~1 in 4 → target 0 (enforced by code) | Impact strip on the run page |
-| 06 | ROI worth it? | Partial | AI cost per reply is logged and shown; rupee value of overpayment avoided needs Glowleaf's real deal data, so we show "₹ committed vs ₹ approved ceiling" per run instead of inventing a saving | Cost ledger on `/health`; money strip on run page |
+| 02 | Workflow repeated? | Yes | Same steps every campaign: email each creator, read reply, negotiate, chase, report | Campaigns list; Creators memory across campaigns; scheduler tick on `/health` |
+| 03 | Input available? | Yes (Partial for replies) | Excel template with `Creators` and `Invitations` sheets; replies arrive as free text by email ("Creators reply in their own words") | Upload card with preview, template download, `/health` inbound status |
+| 04 | Output valuable? | Yes | The manager acts only on escalations and reads one summary: "hear back once, with every creator either confirmed or clearly accounted for" | *Needs you* on Today and the campaign page (decide in one tap); one summary |
+| 05 | Impact measurable? | Yes | Time to lock: baseline ~9 days → target ≤ 2 h (measured: upload → summary sent). Deals above approved max: baseline ~1 in 4 → target 0 (enforced by code) | Glow ring and "summary by …" time on the campaign page |
+| 06 | ROI worth it? | Partial | AI cost per reply is logged and shown; rupee value of overpayment avoided needs Glowleaf's real deal data, so we show "₹ committed vs ₹ approved ceiling" per run instead of inventing a saving | Cost ledger on `/health`; money bar (locked / best / worst case vs budget) on the campaign page |
 | 07 | Failure risk OK? | Yes, with guards | Worst wrong outputs: agreeing above max, emailing someone who opted out, emailing creators from a broken file. Each is blocked by code before any send (§9b) and logged | Outbound guard log; guard failures shown red |
 | 08 | Judgment protected? | Yes | "If a creator asks for exclusivity, or for the right to reuse their content in ads… the system should neither agree to it nor turn it down. That is the manager's call" | ESCALATION emails; escalation cards; holding note never agrees or refuses |
-| 09 | Owner clear? | Yes | The brand manager named in `manager_email` owns each invitation's outcome; the app owner owns the guards and the health page | Owner shown on each invitation; failures surface on `/health` |
+| 09 | Owner clear? | Yes | The brand manager named in `manager_email` owns each invitation's outcome; the app owner owns the guards and the health page | Owner shown in each creator drawer; failures surface as calm banners and on `/health` |
 
 ## Components map
 
@@ -188,18 +230,21 @@ flowchart LR
 
 ## Decisions
 
-All decisions are in [`DECISIONS.md`](DECISIONS.md): D1–D17 as given in the build prompt, plus D18–D29 added during the build. The most important additions:
+All decisions are in [`DECISIONS.md`](DECISIONS.md): D1–D17 as given in the build prompt, D18–D34 added during the V1 build, D35–D42 in V2 and D43–D51 in the V3 founder redesign. The most important additions:
 
 - **D18** The counter email never restates the creator's above-max number (the kill criterion beats the template's "We can't meet ₹X").
 - **D19** The money check covers every creator email; manager escalations quote the creator verbatim as evidence.
 - **D23** Until the summary is sent, `GET /summary` returns a preview (`X-Summary-Final: false`, open invitations shown as `PENDING`); the sent summary only ever uses the four brief statuses.
 - **D25** Outbox pattern: decisions and the emails they produce commit together, and each message is claimed before sending, so nothing is sent twice.
+- **D43** The grading contract (status codes, JSON keys, upload form, test ids, old URLs) is frozen in tests before any UI change.
+- **D47** Decide in one tap: Approve / Decline send a drafted, editable reply through the same outbound guard; the summary status stays `ESCALATED` and a sent summary is never changed.
 
 ## Architecture
 
-- **Stack:** Next.js 16 (App Router) + TypeScript + Tailwind on Vercel · Neon Postgres via `@neondatabase/serverless` (WebSocket pool: real transactions, `SELECT … FOR UPDATE`) + Drizzle · Zod at every boundary · Vitest · SheetJS (official CDN build) · Resend (send + receive) with a Gmail SMTP/IMAP fallback · QStash or cron-job.org scheduler · Gemini Flash via `@google/genai`.
+- **Stack:** Next.js 16 (App Router) + TypeScript + Tailwind on Vercel · Neon Postgres via `@neondatabase/serverless` (WebSocket pool: real transactions, `SELECT … FOR UPDATE`) + Drizzle · Zod at every boundary · Vitest + Playwright · SheetJS (official CDN build) · Resend (send + receive) or Gmail SMTP/IMAP (production uses Gmail) · QStash or cron-job.org scheduler · Gemini Flash via `@google/genai`.
 - **Model:** pinned to `gemini-3.8-flash` (newest stable Flash on 2026-11-29; override with `GEMINI_MODEL`, must contain `flash`). Pricing with source in `lib/ai/pricing.ts`. The model id is shown in every page footer, next to the commit SHA.
-- **Code map:** `lib/roster` (parse + validate) · `lib/engine` (pure `decide()` / `tick()`) · `lib/reply` (clean, rules reader, AI reader, checker) · `lib/email` (templates, guard, transports, matching) · `lib/jobs` (createRun, inbound, apply, outbox, tick, demo) · `lib/evals` (golden suite shared by tests and `/evals`).
+- **Code map:** `lib/roster` (parse + validate) · `lib/engine` (pure `decide()` / `tick()`) · `lib/reply` (clean, rules reader, AI reader, checker) · `lib/email` (templates, guard, transports, matching) · `lib/jobs` (createRun, inbound, apply, outbox, tick, demo) · `lib/evals` (golden suite shared by tests and `/evals`) · `lib/ui` (tokens, founder copy, money, "What happened" stories, creator memory) · `components/campaign` (board, drawer, live updates) · `lib/jobs/decide.ts` (decide in one tap).
+- **Design:** "Morning skincare shelf" tokens in `lib/ui/tokens.ts`, mirrored as CSS variables in `app/globals.css` (a unit test keeps them in sync and checks AA contrast); Fraunces + Plus Jakarta Sans; motion only moves things (never hides them) and is off under reduced motion.
 - **Schema** is created idempotently on first use from `lib/db/schema.ts` (`npm run ddl` regenerates `lib/db/ddl.generated.ts`), so a fresh Neon branch needs no manual migration.
 
 ### How the scheduler is wired
