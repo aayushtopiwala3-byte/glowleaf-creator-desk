@@ -50,7 +50,7 @@ INV-003 | NO_RESPONSE | -
 INV-004 | ESCALATED | -
 ```
 
-**Beyond the brief (V3 founder features):** creator memory with a code-computed fee insight and notes/tags (`/creators`) · optional campaign budget with locked / best case / worst case and an over-budget warning · decide in one tap · post-deal tracker with an overdue flag and a skincare "review window" nudge · Messages grouped by creator with Needs you / Unread / Failed filters. · an optional **morning digest** at 9:00 AM IST (off by default; D52). The UI speaks founder (*Waiting, Talking, Needs you, Locked, Passed, No reply*); emails and the API keep the brief's statuses.
+**Beyond the brief (V3 founder features):** creator memory with a code-computed fee insight and notes/tags (`/creators`) · optional campaign budget with locked / best case / worst case and an over-budget warning · decide in one tap · post-deal tracker with an overdue flag and a skincare "review window" nudge · Messages grouped by creator with Needs you / Unread / Failed filters. · an optional **morning digest** at 9:00 AM IST (off by default; D52) · **Run it again** on a wrapped campaign — untick creators, pick a new deadline, same checks as an upload (D53) · **⌘K command palette** to jump to any campaign or creator (D54). The UI speaks founder (*Waiting, Talking, Needs you, Locked, Passed, No reply*); emails and the API keep the brief's statuses.
 
 ## How to test it
 
@@ -90,7 +90,7 @@ E2E_BASE_URL=http://localhost:3000 npx playwright test   # founder journeys, des
 
 | Check | Result |
 |---|---|
-| Vitest (`npm test`: unit, golden, API contract, V3) | 277 / 277 (15 files) |
+| Vitest (`npm test`: unit, golden, API contract, V3) | 286 / 286 (18 files) |
 | Golden suite incl. kill criteria (`/evals`) | 93 / 93, all 6 kill criteria green |
 | API contract tests (`tests/contract/api.test.ts`) | 13 / 13 — exact keys and status codes for every endpoint; summary byte-identical to the email |
 | Page contract (`scripts/contract.ts`) | 35 / 35 locally and against production |

@@ -9,6 +9,7 @@ import { brandTheme, type BrandTheme } from "@/lib/ui/brand";
 import { GlobalBanners } from "@/components/GlobalBanners";
 import { DesktopNav, MobileTabBar } from "@/components/Nav";
 import { IconGear, IconPlus } from "@/components/icons";
+import { CommandPalette, PaletteButton } from "@/components/CommandPalette";
 
 const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"], display: "swap" });
 const jakarta = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin"], display: "swap" });
@@ -52,6 +53,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </Link>
             <DesktopNav />
             <div className="flex items-center gap-2">
+              <PaletteButton />
               <Link href="/campaigns/new" className="btn btn-primary hidden sm:inline-flex" data-testid="nav-new-campaign">
                 <IconPlus className="text-base" /> New campaign
               </Link>
@@ -89,6 +91,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         </footer>
         <MobileTabBar />
+        <CommandPalette />
       </body>
     </html>
   );

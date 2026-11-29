@@ -7,7 +7,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { decisions, escalationResolutions, escalations, invitations, messages, postDeal, runCreators, runs, summaries } from "@/lib/db/schema";
+import { decisions, escalationResolutions, escalations, invitations, messages, postDeal, runCreators, runs, summaries, suppression } from "@/lib/db/schema";
 import { maybeTick, summaryLines } from "@/lib/jobs/tick";
 import { runNow } from "@/lib/jobs/context";
 import { rowToState } from "@/lib/jobs/apply";
@@ -32,6 +32,7 @@ import { CreatorDrawer } from "./CreatorDrawer";
 import { LiveUpdates } from "./LiveUpdates";
 import { BudgetForm } from "./BudgetForm";
 import { PracticeControls } from "./PracticeControls";
+import { RunAgain } from "./RunAgain";
 
 export interface CampaignViewProps {
   runId: string;
@@ -99,6 +100,12 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
   ]);
   const resByInv = new Map(res.map((r) => [r.invitationId, r]));
   const counts = computeCounts(rows, run.status);
+  // Run it again (§6.6): who asked not to be emailed starts unticked.
+  const optedOut = new Set(
+    !practice && run.status === "COMPLETE" && rows.length
+      ? (await db.select({ e: suppression.email }).from(suppression).where(and(isNull(suppression.liftedAt), inArray(suppression.email, [...new Set(rows.map((r) => r.creatorEmail.toLowerCase()))])))).map((x) => x.e.toLowerCase())
+      : [],
+  );
   const accounted = counts.total - counts.open;
   const money = moneyFor(rows, run.budget ?? null);
   const posts = ids.length ? await db.select().from(postDeal).where(inArray(postDeal.invitationId, ids)) : [];
@@ -123,7 +130,7 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
     const replied = lastReply(r.id);
     const timeLine = t ? (t.what === "reminder" ? `nudge ${relative(t.at, now)}` : t.what === "no_response" ? `wrap-up ${relative(t.at, now)}` : `window closes ${relative(t.at, now)}`) : replied ? `replied ${relative(new Date(replied.getTime() + offsetMs), now)}` : `updated ${relative(new Date(r.lastActivityAt.getTime()), now)}`;
     const post = postByInv.get(r.id);
-    const overdue = r.finalStatus === "CONFIRMED" && !post?.postedAt && Date.now() > new Date(`${r.postDeadline}T23:59:59+05:30`).getTime();
+    const overdue = r.finalStatus === "CONFIRMED" && !post?.postedAt && wallClockMs() > new Date(`${r.postDeadline}T23:59:59+05:30`).getTime();
     const nextStep = r.finalStatus === "CONFIRMED" ? (!post?.productSentAt ? "Next: send the product" : !post.postedAt ? "Next: wait for the post" : !post.paidAt ? "Next: pay" : "All done") : null;
     return { inviteId: r.inviteId, name: r.creatorName, niche: niches.get(r.runCreatorId) ?? "", status, feeChip: feeChip(r, askedFee(r.id)), timeLine, href: `${selfHref}${viewSuffix}creator=${encodeURIComponent(r.inviteId)}`, overdue, nextStep };
   });
@@ -287,6 +294,17 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
         </Card>
       </div>
 
+      {!practice && run.status === "COMPLETE" && (
+        <Card title="Run it again" subtitle="Same creators, fees and deliverables — choose who to invite and a new posting deadline.">
+          <RunAgain
+            runId={run.id}
+            creators={rows.map((r) => ({ inviteId: r.inviteId, name: r.creatorName, outcome: founderStatus(r).label.toLowerCase(), optedOut: optedOut.has(r.creatorEmail.toLowerCase()) }))}
+            defaultDeadline={rerunDates().defaultDeadline}
+            minDeadline={rerunDates().minDeadline}
+          />
+        </Card>
+      )}
+
       <details className="card p-5" data-testid="campaign-details">
         <summary className="cursor-pointer list-none font-display text-lg font-semibold">Details</summary>
         <div className="mt-4 space-y-4 text-sm text-ink-soft">
@@ -317,4 +335,19 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
       {drawer}
     </div>
   );
+}
+
+/** YYYY-MM-DD in IST (for date inputs). */
+function isoDay(ms: number): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+}
+
+/** Run it again: default posting deadline three weeks out; earliest tomorrow (IST). */
+function rerunDates(now = new Date()): { defaultDeadline: string; minDeadline: string } {
+  return { defaultDeadline: isoDay(now.getTime() + 21 * 86400000), minDeadline: isoDay(now.getTime() + 86400000) };
+}
+
+/** Real time (posting deadlines are real dates, even in practice campaigns). */
+function wallClockMs(): number {
+  return Date.now();
 }
