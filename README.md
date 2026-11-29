@@ -96,7 +96,7 @@ E2E_BASE_URL=http://localhost:3000 npx playwright test   # founder journeys, des
 | Page contract (`scripts/contract.ts`) | 35 / 35 locally and against production |
 | HTTP harness (`npm run harness`) | 55 / 55 locally and against production; `--prove-it-catches` reports the planted failure |
 | Playwright founder journeys (desktop + 375 px) | 5 / 5 against production: one-click upload, practice campaign to 8/8 with exact summary, decline-politely flow with summary unchanged, Creators practice toggle, mobile upload |
-| Lighthouse (production, desktop) | Performance 98–99 · Accessibility 100 · Best practices 100 on Today, campaign, Creators and Messages |
+| Lighthouse (production, desktop, build 6784d07) | Performance 99–100 · Accessibility 100 · Best practices 100 on Today, Campaigns, a campaign page, Creators and Messages |
 | Contrast | Every text/background token pair checked for WCAG AA in a unit test |
 | Schedulers (production) | QStash and cron-job.org both tick every 2 min; `/api/health` → `ok: true` |
 | OpenRouter fallback | Built and unit-tested; **not active in production** (no valid key — D42). Gemini outages go to queued → rules-only |
