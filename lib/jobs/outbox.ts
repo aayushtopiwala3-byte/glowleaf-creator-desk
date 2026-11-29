@@ -88,7 +88,7 @@ export async function createOutbound(tx: Exec, a: CreateOutboundArgs): Promise<C
   const id = newId();
   await tx.insert(messages).values({
     id,
-    runId: a.run.id,
+    runId: a.run.id || null,
     invitationId: a.invitation?.row.id ?? null,
     direction: "out",
     kind: a.kind,

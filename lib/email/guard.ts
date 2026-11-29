@@ -3,11 +3,11 @@
 
 import { findMoneyMentions } from "../roster/money";
 import { isReservedDomain } from "./reserved";
-import { escalationSubject, REJECTION_SUBJECT, SUMMARY_SUBJECT } from "./subjects";
+import { ADMIN_ALERT_SUBJECT_PREFIX, escalationSubject, REJECTION_SUBJECT, SUMMARY_SUBJECT } from "./subjects";
 
 export type OutKind =
   | "invite" | "counter" | "clarification" | "reminder" | "confirmation" | "polite_no" | "thanks" | "holding"
-  | "escalation" | "summary" | "rejection";
+  | "escalation" | "summary" | "rejection" | "admin_alert";
 
 export const CREATOR_KINDS: OutKind[] = ["invite", "counter", "clarification", "reminder", "confirmation", "polite_no", "thanks", "holding"];
 export const MAX_CREATOR_EMAILS = 6;
@@ -63,7 +63,7 @@ const HOLDING_FORBIDDEN = [
 export function runGuard(g: GuardInput): GuardResult {
   const checks: GuardCheck[] = [];
   const isCreator = CREATOR_KINDS.includes(g.kind);
-  const isManagerMail = g.kind === "escalation" || g.kind === "summary" || g.kind === "rejection";
+  const isManagerMail = g.kind === "escalation" || g.kind === "summary" || g.kind === "rejection" || g.kind === "admin_alert";
 
   // 1. Rejected runs may only send the rejection notice (to managers).
   checks.push({
@@ -102,6 +102,9 @@ export function runGuard(g: GuardInput): GuardResult {
   } else if (g.kind === "summary") {
     subjectOk = g.subject === SUMMARY_SUBJECT;
     subjectDetail = subjectOk ? `exactly "${SUMMARY_SUBJECT}"` : `must be exactly "${SUMMARY_SUBJECT}"`;
+  } else if (g.kind === "admin_alert") {
+    subjectOk = g.subject.startsWith(ADMIN_ALERT_SUBJECT_PREFIX);
+    subjectDetail = subjectOk ? "operator alert subject" : `must start with "${ADMIN_ALERT_SUBJECT_PREFIX}"`;
   } else if (g.kind === "rejection") {
     subjectOk = g.subject === REJECTION_SUBJECT;
     subjectDetail = subjectOk ? "rejection subject" : `must be "${REJECTION_SUBJECT}"`;

@@ -5,8 +5,9 @@ import type { DB } from "./db/client";
 import { aiCalls, messages, runs, systemEvents } from "./db/schema";
 import { envProblems, getEnv } from "./env";
 import { safeModelId } from "./ai/model";
+import { isStale, lastScheduled, lastTickBySource, STALE_TICK_MIN, type LastBySource } from "./scheduler";
 
-export const STALE_TICK_MIN = 6;
+export { STALE_TICK_MIN };
 
 export interface Health {
   dbOk: boolean;
@@ -15,6 +16,7 @@ export interface Health {
   lastTickSource: string | null;
   tickStale: boolean;
   lastScheduledTick: Date | null;
+  ticksBySource: LastBySource;
   lastWebhook: Date | null;
   lastWebhookOk: boolean | null;
   unmatchedInbound: number;
@@ -49,6 +51,7 @@ export async function getHealth(db: DB): Promise<Health> {
     lastTickSource: null,
     tickStale: true,
     lastScheduledTick: null,
+    ticksBySource: {},
     lastWebhook: null,
     lastWebhookOk: null,
     unmatchedInbound: 0,
@@ -73,14 +76,14 @@ export async function getHealth(db: DB): Promise<Health> {
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const ago24 = new Date(now.getTime() - 86400000);
     const [tick] = await db.select().from(systemEvents).where(inArray(systemEvents.kind, ["tick", "tick_piggyback"])).orderBy(desc(systemEvents.createdAt)).limit(1);
-    // A "scheduled" tick is one from the scheduler (cron / QStash / GitHub Actions), not a manual click.
-    const recentTicks = await db.select().from(systemEvents).where(eq(systemEvents.kind, "tick")).orderBy(desc(systemEvents.createdAt)).limit(25);
-    const sched = recentTicks.find((t) => (t.detail as { source?: string } | null)?.source !== "manual");
+    // A "scheduled" tick comes from a scheduler (cron-job.org / QStash / GitHub / CRON_SECRET), never a page load or click.
+    base.ticksBySource = await lastTickBySource(db);
+    const schedAt = lastScheduled(base.ticksBySource);
     const [hook] = await db.select().from(systemEvents).where(inArray(systemEvents.kind, ["webhook", "inbound_poll"])).orderBy(desc(systemEvents.createdAt)).limit(1);
     base.lastTick = tick?.createdAt ?? null;
     base.lastTickSource = tick ? (tick.kind === "tick" ? ((tick.detail as { source?: string })?.source ?? "scheduler") : "piggyback") : null;
-    base.lastScheduledTick = sched?.createdAt ?? null;
-    base.tickStale = !sched || now.getTime() - sched.createdAt.getTime() > STALE_TICK_MIN * 60000;
+    base.lastScheduledTick = schedAt;
+    base.tickStale = isStale(schedAt, now);
     base.lastWebhook = hook?.createdAt ?? null;
     base.lastWebhookOk = hook?.ok ?? null;
     const cnt = async (where: ReturnType<typeof and>) => Number((await db.select({ n: sql<number>`count(*)` }).from(messages).where(where))[0]?.n ?? 0);

@@ -33,7 +33,8 @@ const handler = guarded(async (req: Request) => {
   const a = await authorised(req, body);
   if (!a.ok) return json({ error: "unauthorised: send Authorization: Bearer <CRON_SECRET> or a QStash signature" }, 401);
   const db = await getDb();
-  const report = await runTick(db, { source: a.via === "qstash" ? "qstash" : "cron" });
+  const { detectTickSource } = await import("@/lib/scheduler");
+  const report = await runTick(db, { source: a.via === "qstash" ? "qstash" : detectTickSource(req) === "manual" ? "cron" : detectTickSource(req) });
   return json({ ok: report.errors.length === 0, ...report });
 });
 

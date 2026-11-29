@@ -37,6 +37,18 @@ export default async function HealthPage() {
             <Row ok={h.dbOk} label="Database">{h.dbOk ? "Connected" : h.dbError}</Row>
             <Row ok={!h.tickStale} label="Scheduler">
               Last scheduled tick: {h.lastScheduledTick ? `${formatIst(h.lastScheduledTick)} (${humanDuration(h.lastScheduledTick.getTime() - now)})` : "never"} · stale after {STALE_TICK_MIN} min · last tick of any kind: {h.lastTick ? `${humanDuration(h.lastTick.getTime() - now)} (${h.lastTickSource})` : "never"}
+              <div className="mt-2 grid gap-1 sm:grid-cols-3" data-testid="ticks-by-source">
+                {Object.entries(h.ticksBySource).map(([src, at]) => {
+                  const fresh = at && now - at.getTime() <= STALE_TICK_MIN * 60000;
+                  const scheduled = !["piggyback", "manual"].includes(src);
+                  return (
+                    <div key={src} className={`rounded border px-2 py-1 text-xs ${!scheduled ? "border-stone-200 text-stone-500" : fresh ? "border-emerald-200 bg-emerald-50" : "border-red-200 bg-red-50"}`}>
+                      <b>{src}</b>
+                      {!scheduled && " (not a scheduler)"}: {at ? `${formatIst(at)} · ${humanDuration(at.getTime() - now)}` : "never"}
+                    </div>
+                  );
+                })}
+              </div>
             </Row>
             <Row ok={h.lastWebhookOk} label="Inbound email">
               Provider <b>{h.provider}</b> · last webhook/poll: {h.lastWebhook ? `${formatIst(h.lastWebhook)} (${humanDuration(h.lastWebhook.getTime() - now)})` : "none yet"} · unmatched inbound: {h.unmatchedInbound}

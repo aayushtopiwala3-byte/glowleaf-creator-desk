@@ -1,20 +1,35 @@
-// POST /api/tick — "Run tick now" from the UI, and the keyless scheduler endpoint (GitHub Actions,
-// cron-job.org). Ticks are idempotent, so exposing this is safe; /api/cron/tick is the signed variant.
+// POST /api/tick — the keyless scheduler endpoint (cron-job.org, GitHub Actions) and the UI's
+// "Run tick now". Ticks are idempotent; at most one real tick runs per 30 s globally (D37) and extra
+// calls return 200 { skipped: true }. The scheduler source is recorded either way (D38).
 
+import { lt } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { settings as settingsTable } from "@/lib/db/schema";
 import { guarded, json } from "@/lib/http";
 import { runTick } from "@/lib/jobs/tick";
+import { detectTickSource, recordTickReceipt } from "@/lib/scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const SOURCES = new Set(["github-actions", "cron-job.org", "qstash", "manual"]);
+const TICK_THROTTLE_MS = 30000;
 
-export const POST = guarded(async (req: Request) => {
-  const s = (req.headers.get("x-tick-source") ?? "manual").toLowerCase();
+const handler = guarded(async (req: Request) => {
+  const source = detectTickSource(req);
   const db = await getDb();
-  return json(await runTick(db, { source: SOURCES.has(s) ? s : "manual" }));
+  const now = new Date();
+  const claim = await db
+    .insert(settingsTable)
+    .values({ key: "_tick_api_at", value: now.getTime(), updatedAt: now })
+    .onConflictDoUpdate({ target: settingsTable.key, set: { value: now.getTime(), updatedAt: now }, setWhere: lt(settingsTable.updatedAt, new Date(now.getTime() - TICK_THROTTLE_MS)) })
+    .returning({ key: settingsTable.key });
+  if (!claim.length) {
+    await recordTickReceipt(db, source, true);
+    return json({ skipped: true, source, reason: "another tick ran in the last 30 s" });
+  }
+  return json(await runTick(db, { source }));
 });
 
-export const GET = POST;
+export const POST = handler;
+export const GET = handler;

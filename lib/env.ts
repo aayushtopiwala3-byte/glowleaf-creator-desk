@@ -8,7 +8,7 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().optional(),
-  EMAIL_PROVIDER: z.enum(["resend", "gmail"]).default("resend"),
+  EMAIL_PROVIDER: z.enum(["resend", "gmail"]).default("gmail"),
   RESEND_API_KEY: z.string().optional(),
   RESEND_WEBHOOK_SECRET: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
@@ -21,7 +21,11 @@ const EnvSchema = z.object({
   CRON_SECRET: z.string().optional(),
   NEXT_PUBLIC_SITE_URL: z.string().optional(),
   AI_COST_CEILING_USD: z.coerce.number().positive().default(0.5),
-  EMAIL_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
+  EMAIL_DAILY_LIMIT: z.coerce.number().int().positive().default(450),
+  ADMIN_PASSWORD: z.string().optional(),
+  ADMIN_ALERT_EMAIL: z.string().optional(),
+  OPENROUTER_API_KEY: z.string().optional(),
+  OPENROUTER_MODEL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

@@ -200,7 +200,12 @@ All decisions are in [`DECISIONS.md`](DECISIONS.md): D1–D17 as given in the bu
 - **Schema** is created idempotently on first use from `lib/db/schema.ts` (`npm run ddl` regenerates `lib/db/ddl.generated.ts`), so a fresh Neon branch needs no manual migration.
 
 ### How the scheduler is wired
-`/api/cron/tick` accepts `Authorization: Bearer $CRON_SECRET` (cron-job.org, every 2 min, POST) or a QStash signature (`scripts/create-qstash-schedule.ts`). Each tick: Gmail IMAP poll (if that provider is used) → scheduled sandbox replies → queued AI retries → timers and the deadline sweep → summaries → re-dispatch of any queued email. Page loads and `GET /api/runs/*` piggyback the same tick (throttled to once per 30 s), so a missed schedule never stalls a run. A scheduled tick older than 6 min shows a red banner on every page.
+Two independent schedulers, so one failing never stalls a run (D38):
+1. **cron-job.org** — job every 2 minutes, `POST https://glowleaf-creator-desk.vercel.app/api/tick` (no secret needed; ticks are idempotent and throttled to one per 30 s).
+2. **Upstash QStash** — `QSTASH_TOKEN=… NEXT_PUBLIC_SITE_URL=… npx tsx scripts/create-qstash-schedule.ts` creates a 2-minute schedule to the signed `/api/cron/tick` (also accepts `Authorization: Bearer $CRON_SECRET`).
+3. GitHub Actions (`.github/workflows/tick.yml`, every 5 min) is a backup only — GitHub delays or skips scheduled workflows.
+
+`/health` shows the last tick per source; if no scheduler has ticked for 16 minutes, one alert per hour goes to `ADMIN_ALERT_EMAIL`. Each tick: Gmail IMAP poll (if that provider is used) → scheduled sandbox replies → queued AI retries → timers and the deadline sweep → summaries → re-dispatch of any queued email. Page loads and `GET /api/runs/*` piggyback the same tick (throttled to once per 30 s), so a missed schedule never stalls a run. A scheduled tick older than 6 min shows a red banner on every page.
 
 ### How inbound email is wired
 Every creator email carries `Reply-To: inv-<inviteId>.<runShortId>@<INBOUND_DOMAIN>` (Gmail: `you+inv-…@gmail.com`). Resend's `email.received` webhook (Svix-verified) carries metadata only, so the app fetches the body via the Receiving API, stores it idempotently (unique provider id) and matches it to an invitation by token → `In-Reply-To`/`References` → `[INV-xxx]` subject + sender → sender with one open invitation. Unmatched mail is shown on `/health`, never dropped. `email.bounced` marks the invite bounced (D16).
