@@ -9,7 +9,8 @@ const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 let strictSchemaRejected = false;
 
 export const openrouterCaller: ModelCaller = async (call) => {
-  const key = process.env.OPENROUTER_API_KEY;
+  // Tolerate stray whitespace or quotes from copy-paste into the Vercel dashboard.
+  const key = process.env.OPENROUTER_API_KEY?.trim().replace(/^["']|["']$/g, "").trim();
   if (!key) throw new ModelError("OPENROUTER_API_KEY is not set", null, false);
   const model = resolveOpenRouterModel();
   const send = async (strict: boolean) => {
@@ -42,7 +43,8 @@ export const openrouterCaller: ModelCaller = async (call) => {
   }
   if (!res.ok) {
     const body = (await res.text().catch(() => "")).slice(0, 300);
-    throw new ModelError(`OpenRouter HTTP ${res.status}: ${body}`, res.status, res.status === 429 || res.status >= 500);
+    const hint = res.status === 401 ? " (OPENROUTER_API_KEY is not a valid key — create a new one at openrouter.ai/keys)" : res.status === 402 ? " (no OpenRouter credits — add credits at openrouter.ai/credits)" : "";
+    throw new ModelError(`OpenRouter HTTP ${res.status}: ${body}${hint}`, res.status, res.status === 429 || res.status >= 500);
   }
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number }; error?: { message?: string } };
   if (data.error) throw new ModelError(`OpenRouter error: ${data.error.message}`, null, true);
