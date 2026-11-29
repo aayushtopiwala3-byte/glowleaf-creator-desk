@@ -60,6 +60,7 @@ body { background: var(--cream); color: var(--ink); }
 .font-display { font-family: var(--font-display); font-optical-sizing: auto; letter-spacing: -0.01em; }
 .tabular { font-variant-numeric: tabular-nums; }
 
+@layer components {
 /* Surfaces */
 .card { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); }
 .card-flat { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; }
@@ -87,19 +88,25 @@ a.link { color: var(--leaf); text-decoration: underline; text-underline-offset: 
 /* Frosted header */
 .frost { background: rgb(251 247 242 / .8); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 
+}
+
 /* Motion (180–240 ms ease-out) — all disabled under prefers-reduced-motion */
-@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
-@keyframes drawerIn { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+/* Entrance motion moves things but never hides them: if an animation is paused (background tab,
+   throttled pane), content is still fully visible. */
+@keyframes rise { from { transform: translateY(6px); } to { transform: none; } }
+@keyframes slideIn { from { transform: translateX(-10px); } to { transform: none; } }
+@keyframes drawerIn { from { transform: translateX(24px); } to { transform: none; } }
 @keyframes glow { 0%, 100% { opacity: .35; transform: scale(1); } 50% { opacity: .7; transform: scale(1.04); } }
 @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
 @keyframes sparkle { 0% { opacity: 0; transform: scale(.4) rotate(0); } 40% { opacity: 1; } 100% { opacity: 0; transform: scale(1.6) rotate(40deg); } }
-.anim-rise { animation: rise .22s ease-out both; }
-.anim-slide { animation: slideIn .24s ease-out both; }
-.anim-drawer { animation: drawerIn .22s ease-out both; }
+@layer components {
+.anim-rise { animation: rise .22s ease-out; }
+.anim-slide { animation: slideIn .24s ease-out; }
+.anim-drawer { animation: drawerIn .22s ease-out; }
 .glow-pulse { animation: glow 2.8s ease-in-out infinite; }
-.sparkle { animation: sparkle .9s ease-out both; }
+.sparkle { animation: sparkle .9s ease-out forwards; }
 .skeleton { background: linear-gradient(90deg, var(--line) 0, #f7f0e7 40%, var(--line) 80%); background-size: 800px 100%; animation: shimmer 1.4s linear infinite; border-radius: 12px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
   .glow-pulse, .sparkle { animation: none !important; }
