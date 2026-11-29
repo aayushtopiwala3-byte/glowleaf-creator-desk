@@ -67,9 +67,10 @@ npm run harness -- http://localhost:3000 --prove-it-catches
 
 | Check | Result |
 |---|---|
-| Unit + golden tests (`npm test`) | 137 / 137 |
-| Golden suite incl. kill criteria (`/evals`) | 75 / 75, all 6 kill criteria green |
-| HTTP harness (`npm run harness`) | 46 / 46; `--prove-it-catches` reports the planted failure |
+| Unit + golden tests (`npm test`) | 208 / 208 (V2) |
+| Golden suite incl. kill criteria (`/evals`) | 93 / 93, all 6 kill criteria green (adds C-23…C-31) |
+| HTTP harness (`npm run harness`) | 55 / 55 locally and against production (V2); `--prove-it-catches` reports the planted failure |
+| Live AI eval, V2 (`/evals` → AI tab) | C-23…C-31: 10/10 decisions correct with `gemini-3.8-flash`; all 37 replies: decision 97% (the one difference, C-12, is the clarification the spec also allows) |
 | Production (29 Nov 2026) | Harness 46/46 against the live URL, with and without the live Gemini reader; `/evals` 75/75 with all kill criteria green; demo campaign completes in 2 min |
 | Live AI reading eval (`/evals` → AI tab, `gemini-3.8-flash`) | 27 replies: intent 93%, fees 96%, extra requests 100%, opt-out 100%, auto-reply 100%; $0.021 per full run; second run fully cached ($0). Both misses map to the same engine decision |
 

@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { aiCache, aiCalls } from "@/lib/db/schema";
 import { guarded, json } from "@/lib/http";
-import { CASES, EVAL_STATE, RECORDED } from "@/lib/evals/cases";
+import { CASES, EVAL_ALSO_OK, EVAL_STATE, RECORDED } from "@/lib/evals/cases";
 import { readReplyWithAi } from "@/lib/reply/aiReader";
 import { modelCallers } from "@/lib/ai/providers";
 import { toEngineReply, verifyReading } from "@/lib/reply/checker";
@@ -79,8 +79,9 @@ export const GET = guarded(async () => {
       extras: JSON.stringify([...new Set(g.extra_requests.map((e) => e.type))].sort()) === JSON.stringify([...new Set(exp.extra_requests.map((e) => e.type))].sort()),
       opt_out: !!g.opt_out_quote === !!exp.opt_out_quote,
       auto_reply: g.is_auto_reply === exp.is_auto_reply,
-      decision: got.rule === want.rule && got.state === want.state && got.fee === want.fee,
+      decision: (got.rule === want.rule && got.state === want.state && got.fee === want.fee) || (EVAL_ALSO_OK[reply] ?? []).some((a) => a.rule === got.rule && a.state === got.state),
     };
+    const alternative = ok.decision && got.rule !== want.rule;
     for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (ok[k]) fields[k]++;
     if (caseId && V2.has(caseId)) {
       v2n++;
@@ -92,7 +93,7 @@ export const GET = guarded(async () => {
       ok,
       provider: res.provider,
       cached: res.cached,
-      expected: { rule: want.rule, state: want.state, fee: want.fee },
+      expected: { rule: want.rule, state: want.state, fee: want.fee, ...(alternative ? { note: "model chose an outcome the spec also allows" } : {}) },
       got: { rule: got.rule, state: got.state, fee: got.fee, intent: g.intent, fee_amounts: g.fee_amounts, extra_requests: g.extra_requests, confidence: g.confidence, checker: got.notes },
     });
   }
