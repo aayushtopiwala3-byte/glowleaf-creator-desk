@@ -36,8 +36,10 @@ function outcome(reading: Reading, reply: string, ctx: ReplyContext, state: Invi
   return { rule: d.ruleId, state: d.nextState.state, fee: d.agreedFee ?? null, verified: v.reading, notes: v.notes };
 }
 
-export const GET = guarded(async () => {
-  const callers = modelCallers();
+export const GET = guarded(async (req: Request) => {
+  // ?provider=openrouter runs the set through the fallback alone, to prove it works without waiting for Gemini to fail.
+  const only = new URL(req.url).searchParams.get("provider");
+  const callers = modelCallers().filter((c) => !only || c.provider === only);
   if (!callers.length) return json({ error: "No AI provider configured (GEMINI_API_KEY / OPENROUTER_API_KEY), so the live AI eval cannot run. The rules-only reader is in use." }, 503);
   const db = await getDb();
   const started = Date.now();
