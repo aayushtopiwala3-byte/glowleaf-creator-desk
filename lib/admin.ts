@@ -64,6 +64,7 @@ export const TIMER_BOUNDS: Record<string, [number, number]> = {
   sandbox_reminder_after_min: [1, 60],
   sandbox_no_response_after_min: [1, 60],
   sandbox_run_deadline_min: [10, 115],
+  review_window_days: [1, 60],
 };
 
 export function clampTimer(key: string, v: number): number {
