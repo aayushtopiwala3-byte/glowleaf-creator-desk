@@ -3,7 +3,7 @@
 
 import { and, eq, isNull } from "drizzle-orm";
 import type { Exec } from "../db/client";
-import { decisions, escalations, invitations, runs, suppression } from "../db/schema";
+import { decisions, escalations, invitations, runSuppression, runs, suppression } from "../db/schema";
 import type { Decision, ExtraType, InvitationState, LastAsked } from "../engine/types";
 import { isTerminal } from "../engine/types";
 import type { RunSettings } from "../settings-defaults";
@@ -59,9 +59,14 @@ export function invLink(runId: string, inviteId: string): string {
   return `${siteUrl()}/runs/${runId}/inv/${encodeURIComponent(inviteId)}`;
 }
 
-export async function isSuppressed(tx: Exec, email: string): Promise<boolean> {
-  const r = await tx.select({ id: suppression.id }).from(suppression).where(and(eq(suppression.email, email.toLowerCase()), isNull(suppression.liftedAt)));
-  return r.length > 0;
+/** Globally suppressed (live opt-out), or opted out inside this run (sandbox, D36). */
+export async function isSuppressed(tx: Exec, email: string, runId?: string): Promise<boolean> {
+  const e = email.toLowerCase();
+  const r = await tx.select({ id: suppression.id }).from(suppression).where(and(eq(suppression.email, e), isNull(suppression.liftedAt)));
+  if (r.length > 0) return true;
+  if (!runId) return false;
+  const rs = await tx.select({ id: runSuppression.id }).from(runSuppression).where(and(eq(runSuppression.runId, runId), eq(runSuppression.email, e)));
+  return rs.length > 0;
 }
 
 export interface ApplyContext {
@@ -93,7 +98,7 @@ export async function applyDecision(tx: Exec, row: InvRow, d: Decision, ctx: App
   let threadReferences = row.threadReferences;
   let guardBlocked: string | null = null;
   let lateReply = row.lateReply;
-  const suppressedNow = await isSuppressed(tx, row.creatorEmail);
+  const suppressedNow = await isSuppressed(tx, row.creatorEmail, row.runId);
   const ic = invCtx(row);
 
   for (const a of d.actions) {
@@ -158,6 +163,12 @@ export async function applyDecision(tx: Exec, row: InvRow, d: Decision, ctx: App
         const m = await createOutbound(tx, { run: ctx.run, liveSending: ctx.settings.liveSending, senderName: ctx.brand.senderName, kind: "escalation", to: row.managerEmail, rendered: r, managerEmails: ctx.managerEmails, invitation: { row, stateBefore, agreedFee: null, currentOffer: row.currentOffer, counterAllowed: true, outboundCount } });
         created.push(m.messageId);
       }
+    } else if (a.type === "suppress" && ctx.run.mode === "sandbox") {
+      // D36: a sandbox opt-out only applies to this run; the global list is written by live runs only.
+      await tx
+        .insert(runSuppression)
+        .values({ id: newId(), runId: row.runId, email: row.creatorEmail.toLowerCase(), reason: a.quote ? `asked not to be emailed: "${a.quote}"` : "asked not to be emailed", sourceMessageId: ctx.messageId, createdAt: ctx.now })
+        .onConflictDoNothing();
     } else if (a.type === "suppress") {
       const email = row.creatorEmail.toLowerCase();
       const existing = await tx.select().from(suppression).where(eq(suppression.email, email));

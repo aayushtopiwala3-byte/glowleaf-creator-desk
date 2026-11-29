@@ -54,11 +54,17 @@ export const DEMO_PERSONAS: { inviteId: string; name: string; email: string; std
   { inviteId: "INV-108", name: "Aditya Menon", email: "aditya.menon@example.com", std: 11000, max: 15000, plan: "Silent → one reminder → no response", replies: [] },
 ];
 
-export function demoRoster(managerEmail: string): Buffer {
+/** D36: each demo run uses its own persona addresses, so an opt-out in one demo never touches another. */
+export function demoAddress(email: string, tag: string): string {
+  const [local, domain] = email.split("@");
+  return `${local}+demo-${tag}@${domain}`;
+}
+
+export function demoRoster(managerEmail: string, tag = "x"): Buffer {
   return book({
     Creators: [
       ["Creator ID", "Name", "Email", "Niche", "Standard Fee", "Max Fee"],
-      ...DEMO_PERSONAS.map((p, i) => [`C1${String(i + 1).padStart(2, "0")}`, p.name, i === 3 ? ` ${p.email} ` : p.email, i % 2 ? "Skincare" : "Haircare", p.std, p.max]),
+      ...DEMO_PERSONAS.map((p, i) => [`C1${String(i + 1).padStart(2, "0")}`, p.name, i === 3 ? ` ${demoAddress(p.email, tag)} ` : demoAddress(p.email, tag), i % 2 ? "Skincare" : "Haircare", p.std, p.max]),
     ],
     Invitations: [
       ["invite_id", "creator_id", "campaign", "deliverables", "post_deadline", "manager_email"],
@@ -70,7 +76,8 @@ export function demoRoster(managerEmail: string): Buffer {
 export async function createDemoRun(db: DB, opts: { summaryEmail?: string | null } = {}) {
   const copy = opts.summaryEmail?.trim().toLowerCase() || null;
   const summaryCopyTo = copy && isValidEmail(copy) ? copy : null;
-  const res = await createRun(db, { buffer: demoRoster("demo-manager@example.com"), fileName: "demo_campaign.xlsx", mode: "sandbox", demo: true });
+  const tag = Math.random().toString(36).slice(2, 8);
+  const res = await createRun(db, { buffer: demoRoster("demo-manager@example.com", tag), fileName: "demo_campaign.xlsx", mode: "sandbox", demo: true });
   if (summaryCopyTo) await db.update(runs).set({ summaryCopyTo }).where(eq(runs.id, res.runId));
   const now = new Date();
   for (const p of DEMO_PERSONAS) {

@@ -60,8 +60,10 @@ async function files() {
         const w = ((r.body.warnings as { code: string }[]) ?? []).map((x) => x.code);
         for (const c of f.warnings ?? []) if (!w.includes(c)) problems.push(`missing warning ${c}`);
         if (f.file === "F-17_suppressed.xlsx") {
+          // D36: the setup opt-out happened in a SANDBOX run, so it must not block this live upload.
+          // (Global suppression from a live opt-out is covered by the in-memory golden suite.)
           const s = (r.body.invitations as { creatorEmail: string; status: string }[]).find((i) => i.creatorEmail === "optout@example.com");
-          if (s?.status !== "DECLINED") problems.push("suppressed creator not DECLINED");
+          if (s?.status !== "INVITED") problems.push(`sandbox opt-out leaked into a live run (status ${s?.status})`);
         }
       } else {
         if (r.status !== 422) problems.push(`HTTP ${r.status}`);
@@ -69,7 +71,7 @@ async function files() {
         const codes = ((r.body.errors as { code: string }[]) ?? []).map((x) => x.code);
         for (const c of f.codes ?? []) if (!codes.includes(c)) problems.push(`missing ${c}`);
       }
-      record(f.severity, f.file, problems.length === 0, problems.length ? problems.join("; ") : `HTTP ${r.status}`);
+      record(f.severity, f.file === "F-17_suppressed.xlsx" ? "F-17 / D36 sandbox opt-out does not block a live run" : f.file, problems.length === 0, problems.length ? problems.join("; ") : `HTTP ${r.status}`);
     } catch (e) {
       record(f.severity, f.file, false, `request failed: ${(e as Error).message}`);
     }

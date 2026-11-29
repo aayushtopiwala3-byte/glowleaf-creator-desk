@@ -33,6 +33,8 @@ async function connect(url: string): Promise<DB> {
 export async function bootstrap(db: DB): Promise<void> {
   for (const stmt of DDL) await db.execute(sql.raw(stmt));
   await seed(db);
+  const { runDataMigrations } = await import("./migrations");
+  await runDataMigrations(db);
 }
 
 async function seed(db: DB): Promise<void> {

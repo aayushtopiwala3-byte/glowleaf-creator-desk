@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from "fs";
 import path from "path";
 import { and, asc, eq } from "drizzle-orm";
 import { createMemoryDb, type DB } from "../db/client";
-import { decisions, escalations, invitations, messages, runs, suppression, summaries } from "../db/schema";
+import { decisions, escalations, invitations, messages, runSuppression, runs, suppression, summaries } from "../db/schema";
 import { setSetting } from "../settings";
 import { createRun } from "../jobs/createRun";
 import { ingestInbound, setModelCallerFor } from "../jobs/inbound";
@@ -113,6 +113,7 @@ export async function playCase(db: DB, c: ConversationCase, opts: { counter?: bo
   const outs = await db.select().from(messages).where(and(eq(messages.runId, runId), eq(messages.direction, "out"))).orderBy(asc(messages.createdAt));
   const kinds = outs.filter((m) => m.kind !== "summary").map((m) => m.kind);
   const sup = await db.select().from(suppression).where(eq(suppression.email, email));
+  const runSup = await db.select().from(runSuppression).where(and(eq(runSuppression.runId, runId), eq(runSuppression.email, email)));
   const decs = await db.select().from(decisions).where(eq(decisions.runId, runId)).orderBy(asc(decisions.createdAt));
   return {
     status: inv.finalStatus ?? inv.state,
@@ -122,7 +123,7 @@ export async function playCase(db: DB, c: ConversationCase, opts: { counter?: bo
     lateReply: inv.lateReply,
     escalationBodies: outs.filter((m) => m.kind === "escalation").map((m) => m.bodyText),
     creatorBodies: outs.filter((m) => CREATOR_KINDS.includes(m.kind as never)).map((m) => m.bodyText),
-    suppressed: sup.length > 0 && !sup[0].liftedAt,
+    suppressed: (sup.length > 0 && !sup[0].liftedAt) || runSup.length > 0,
     maxFee: inv.maxFee,
     lastRule: decs.length ? decs[decs.length - 1].ruleId : null,
     allBodies: outs.map((m) => `${m.subject}\n${m.bodyText}`),
