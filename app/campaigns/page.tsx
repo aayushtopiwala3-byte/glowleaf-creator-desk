@@ -77,11 +77,14 @@ export default async function Campaigns({ searchParams }: { searchParams: Promis
       {list.length === 0 ? (
         <Empty action={<Link href="/campaigns/new" className="btn btn-primary">Start a campaign</Link>}>{q || f !== "all" ? "No campaigns match — try another search or filter." : "No campaigns yet. Upload your first roster and we'll take it from there."}</Empty>
       ) : (
+        <section aria-labelledby="campaign-list-title">
+        <h2 id="campaign-list-title" className="sr-only">Campaign list</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {list.map((c) => (
             <CampaignCard key={c.run.id} c={c} />
           ))}
         </div>
+        </section>
       )}
     </div>
   );
