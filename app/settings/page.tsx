@@ -4,6 +4,8 @@ import { brandProfile, suppression, systemEvents } from "@/lib/db/schema";
 import { getSettings } from "@/lib/settings";
 import { formatIst } from "@/lib/format";
 import { Banner, Card, Empty } from "@/components/ui";
+import { cookies } from "next/headers";
+import { ADMIN_COOKIE, adminConfigured, TIMER_BOUNDS, verifyAdminToken } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -23,8 +25,10 @@ const TIMERS = [
   { key: "sandbox_run_deadline_min", label: "Sandbox: run deadline (min)" },
 ] as const;
 
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ saved?: string; lifted?: string }> }) {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ saved?: string; lifted?: string; locked?: string; unlock?: string }> }) {
   const sp = await searchParams;
+  const admin = verifyAdminToken((await cookies()).get(ADMIN_COOKIE)?.value);
+  const configured = adminConfigured();
   const db = await getDb();
   const s = await getSettings(db);
   const brand = (await db.select().from(brandProfile).where(eq(brandProfile.isActive, true)))[0];
@@ -37,11 +41,34 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <h1 className="text-xl font-semibold">Settings</h1>
         <p className="text-sm text-stone-600">Applied server-side and snapshotted on each run at upload, so changing them never alters a run already in progress. Every change is logged.</p>
       </div>
+      {admin ? (
+        <Banner tone="green">
+          Settings unlocked for this browser (12 h).{" "}
+          <form action="/api/admin/lock" method="post" className="inline">
+            <button className="link">Lock again</button>
+          </form>
+        </Banner>
+      ) : (
+        <Card title="Read-only — settings are locked on the public link." subtitle="Anyone can view the configuration; changing it needs the admin password. No reviewer path needs settings.">
+          {configured ? (
+            <form action="/api/admin/unlock" method="post" className="flex flex-wrap gap-2" data-testid="unlock-form">
+              <input className="input max-w-xs" type="password" name="password" placeholder="Admin password" autoComplete="current-password" required />
+              <button className="btn btn-primary">Unlock settings</button>
+            </form>
+          ) : (
+            <p className="text-sm text-stone-600">Unlocking is disabled: no ADMIN_PASSWORD is configured on this deployment.</p>
+          )}
+          {sp.unlock === "wrong" && <p className="mt-2 text-sm text-red-700">Wrong password.</p>}
+          {sp.unlock === "ratelimited" && <p className="mt-2 text-sm text-red-700">Too many attempts — try again in an hour.</p>}
+          {sp.locked && <p className="mt-2 text-sm text-amber-800">That change needs the admin password, so nothing was saved.</p>}
+        </Card>
+      )}
       {sp.saved && <Banner tone="green">Saved.</Banner>}
       {sp.lifted && <Banner tone="green">Suppression lifted and logged.</Banner>}
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Switches">
           <form action="/api/settings" method="post" className="space-y-3">
+            <fieldset disabled={!admin} className="space-y-3 disabled:opacity-60">
             <input type="hidden" name="_form" value="switches" />
             {SWITCHES.map((sw) => (
               <label key={sw.key} className="flex items-start gap-3">
@@ -53,25 +80,30 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </label>
             ))}
             <button className="btn btn-primary">Save switches</button>
+            </fieldset>
           </form>
         </Card>
         <Card title="Timers">
-          <form action="/api/settings" method="post" className="grid gap-2 sm:grid-cols-2">
+          <form action="/api/settings" method="post">
+            <fieldset disabled={!admin} className="grid gap-2 disabled:opacity-60 sm:grid-cols-2">
             {TIMERS.map((t) => (
               <label key={t.key} className="block">
                 <span className="label">{t.label}</span>
-                <input className="input mt-1" type="number" step="0.5" min="0.5" name={t.key} defaultValue={s[t.key]} />
+                <input className="input mt-1" type="number" step="0.5" min={TIMER_BOUNDS[t.key][0]} max={TIMER_BOUNDS[t.key][1]} name={t.key} defaultValue={s[t.key]} />
               </label>
             ))}
             <div className="sm:col-span-2">
               <button className="btn btn-primary">Save timers</button>
+              <p className="mt-1 text-xs text-stone-500">Clamped server-side: reminder and no-response 1–60 min, run deadline 10–115 min, so the two-hour promise always holds.</p>
             </div>
+            </fieldset>
           </form>
         </Card>
       </div>
       <Card title="Brand profile" subtitle="The tool is brand-agnostic: the brand name and signature come from here, never from code.">
         {brand && (
-          <form action="/api/settings" method="post" className="grid gap-2 sm:grid-cols-3">
+          <form action="/api/settings" method="post">
+            <fieldset disabled={!admin} className="grid gap-2 disabled:opacity-60 sm:grid-cols-3">
             <label>
               <span className="label">Brand name</span>
               <input className="input mt-1" name="brand_name" defaultValue={brand.name} />
@@ -87,6 +119,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <div>
               <button className="btn btn-primary">Save brand</button>
             </div>
+            </fieldset>
           </form>
         )}
       </Card>
@@ -110,10 +143,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   <td className="text-xs">{x.reason}</td>
                   <td className="whitespace-nowrap text-xs">{formatIst(x.createdAt)}</td>
                   <td>
-                    <form action="/api/suppression" method="post" className="flex gap-1">
+                    <form action="/api/suppression" method="post">
+                      <fieldset disabled={!admin} className="flex gap-1 disabled:opacity-60">
                       <input type="hidden" name="email" value={x.email} />
                       <input className="input py-1 text-xs" name="reason" placeholder="Why (e.g. creator asked to be re-added)" required />
                       <button className="btn btn-secondary py-1 text-xs">Lift</button>
+                      </fieldset>
                     </form>
                   </td>
                 </tr>

@@ -3,12 +3,13 @@ import type { Exec } from "./db/client";
 import { settings, systemEvents } from "./db/schema";
 import { DEFAULT_SETTINGS, type AppSettings, type RunSettings, type SettingKey } from "./settings-defaults";
 import { newId } from "./ids";
+import { clampTimer } from "./admin";
 
 export async function getSettings(db: Exec): Promise<AppSettings> {
   const rows = await db.select().from(settings);
   const out = { ...DEFAULT_SETTINGS } as unknown as AppSettings;
   for (const r of rows) {
-    if (r.key in DEFAULT_SETTINGS) (out as Record<string, unknown>)[r.key] = r.value;
+    if (r.key in DEFAULT_SETTINGS) (out as Record<string, unknown>)[r.key] = typeof r.value === "number" ? clampTimer(r.key, r.value) : r.value;
   }
   return out;
 }

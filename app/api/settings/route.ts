@@ -7,6 +7,7 @@ import { guarded, json } from "@/lib/http";
 import { getSettings, setSetting } from "@/lib/settings";
 import { DEFAULT_SETTINGS, type SettingKey } from "@/lib/settings-defaults";
 import { newId } from "@/lib/ids";
+import { clampTimer, isAdminRequest } from "@/lib/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,11 @@ export const GET = guarded(async () => {
 });
 
 export const POST = guarded(async (req: Request) => {
+  // D37: changing settings requires the admin cookie (ADMIN_PASSWORD); viewing never does.
+  if (!isAdminRequest(req)) {
+    if ((req.headers.get("accept") ?? "").includes("text/html")) return Response.redirect(new URL("/settings?locked=1", req.url), 303);
+    return json({ error: "Read-only — settings are locked on the public link. Unlock with the admin password on /settings." }, 403);
+  }
   const db = await getDb();
   const ct = req.headers.get("content-type") ?? "";
   let input: Record<string, unknown> = {};
@@ -28,6 +34,7 @@ export const POST = guarded(async (req: Request) => {
     if (f.get("_form") === "switches") for (const k of ["ai_enabled", "counter_enabled", "holding_note_enabled", "live_sending"]) input[k] = f.get(k) === "on";
   }
   const changed: string[] = [];
+  const clamped: string[] = [];
   const current = await getSettings(db);
   for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
     if (!(k in input)) continue;
@@ -36,8 +43,9 @@ export const POST = guarded(async (req: Request) => {
     if (typeof def === "boolean") v = raw === true || raw === "true" || raw === "on";
     else {
       const n = Number(raw);
-      if (!Number.isFinite(n) || n <= 0 || n > 24 * 60) return json({ error: `${k} must be a number of minutes between 0 and 1440` }, 400);
-      v = n;
+      if (!Number.isFinite(n) || n <= 0) return json({ error: `${k} must be a positive number of minutes` }, 400);
+      v = clampTimer(k, n);
+      if (v !== n) clamped.push(`${k}: ${n} → ${v}`);
     }
     if (current[k as SettingKey] !== v) {
       await setSetting(db, k as SettingKey, v);
@@ -55,5 +63,5 @@ export const POST = guarded(async (req: Request) => {
     }
   }
   if ((req.headers.get("accept") ?? "").includes("text/html")) return Response.redirect(new URL("/settings?saved=1", req.url), 303);
-  return json({ ok: true, changed, settings: await getSettings(db) });
+  return json({ ok: true, changed, clamped, settings: await getSettings(db) });
 });

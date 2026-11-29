@@ -24,7 +24,7 @@ export function DemoButton() {
   }
   return (
     <form onSubmit={start} action="/api/demo" method="post" className="space-y-2">
-      <input className="input" type="email" name="summaryEmail" placeholder="Optional: email the final summary to…" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <input className="input" type="email" name="summaryEmail" placeholder="Optional: email the summary to… (needs admin unlock)" value={email} onChange={(e) => setEmail(e.target.value)} />
       <button className="btn btn-secondary w-full justify-center" disabled={busy} data-testid="demo-start">
         {busy ? "Starting…" : "Run the demo campaign (sandbox)"}
       </button>

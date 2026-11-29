@@ -5,11 +5,16 @@ import { getDb } from "@/lib/db/client";
 import { suppression, systemEvents } from "@/lib/db/schema";
 import { guarded, json } from "@/lib/http";
 import { newId } from "@/lib/ids";
+import { isAdminRequest } from "@/lib/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const POST = guarded(async (req: Request) => {
+  if (!isAdminRequest(req)) {
+    if ((req.headers.get("accept") ?? "").includes("text/html")) return Response.redirect(new URL("/settings?locked=1", req.url), 303);
+    return json({ error: "Read-only — lifting a suppression requires the admin password (unlock on /settings)." }, 403);
+  }
   const ct = req.headers.get("content-type") ?? "";
   const input = ct.includes("json") ? ((await req.json()) as Record<string, string>) : Object.fromEntries((await req.formData()).entries());
   const email = String(input.email ?? "").trim().toLowerCase();

@@ -8,6 +8,8 @@ import { createRun } from "@/lib/jobs/createRun";
 import { guarded, json } from "@/lib/http";
 import { MAX_FILE_BYTES } from "@/lib/roster/types";
 import { countsForRun } from "@/lib/counts";
+import { clientIp } from "@/lib/admin";
+import { hitRateLimit } from "@/lib/ratelimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +37,14 @@ function rejectNoFile(message: string, fix: string) {
   );
 }
 
+const UPLOADS_PER_HOUR = 120;
+
 export const POST = guarded(async (req: Request) => {
+  // D37: 120 uploads per hour per IP — generous for a grading script, stops floods.
+  const rl = await hitRateLimit(await getDb(), `upload:${clientIp(req)}`, UPLOADS_PER_HOUR, 3600000);
+  if (!rl.ok) {
+    return json({ accepted: false, status: "RATE_LIMITED", creatorsContacted: 0, error: `Upload limit reached: ${UPLOADS_PER_HOUR} uploads per hour from one address. Try again after ${rl.resetAt.toISOString()}.`, message: "Rejected — nothing was sent to creators" }, 429, { "Retry-After": String(Math.max(1, Math.ceil((rl.resetAt.getTime() - Date.now()) / 1000))) });
+  }
   const ct = req.headers.get("content-type") ?? "";
   let buffer: Uint8Array | null = null;
   let fileName = "upload.xlsx";
