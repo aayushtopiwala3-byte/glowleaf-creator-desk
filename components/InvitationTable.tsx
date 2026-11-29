@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Badge } from "./ui";
+import { Badge, StatusPill } from "./ui";
+import type { FounderStatus } from "@/lib/ui/copy";
 import { Countdown } from "./live";
 
 export interface InvView {
@@ -23,10 +24,12 @@ export interface InvView {
   sheetOrder: number;
   next: { what: string; at: string } | null;
   lastEmailStatus: string | null;
+  founder?: FounderStatus;
+  href?: string;
 }
 
 const inr = (n: number | null) => (n === null ? "—" : `₹${new Intl.NumberFormat("en-IN").format(n)}`);
-const NEXT_LABEL: Record<string, string> = { reminder: "reminder in", no_response: "no-response in", window_close: "window closes in" };
+const NEXT_LABEL: Record<string, string> = { reminder: "nudge in", no_response: "wrap-up in", window_close: "window closes in" };
 
 export function InvitationTable({ runId, rows, offsetMs }: { runId: string; rows: InvView[]; offsetMs: number }) {
   const [q, setQ] = useState("");
@@ -57,12 +60,12 @@ export function InvitationTable({ runId, rows, offsetMs }: { runId: string; rows
       <div className="mb-3 grid gap-2 sm:grid-cols-4">
         <input className="input" placeholder="Search invite, creator, email" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="ALL">All statuses</option>
-          <option value="IN_PROGRESS">In progress</option>
-          <option value="CONFIRMED">Confirmed</option>
-          <option value="DECLINED">Declined</option>
-          <option value="NO_RESPONSE">No response</option>
-          <option value="ESCALATED">Escalated</option>
+          <option value="ALL">Everyone</option>
+          <option value="IN_PROGRESS">Waiting or talking</option>
+          <option value="CONFIRMED">Locked</option>
+          <option value="DECLINED">Passed</option>
+          <option value="NO_RESPONSE">No reply</option>
+          <option value="ESCALATED">Needs you / handled</option>
         </select>
         <select className="input" value={manager} onChange={(e) => setManager(e.target.value)}>
           <option value="ALL">All managers</option>
@@ -73,17 +76,16 @@ export function InvitationTable({ runId, rows, offsetMs }: { runId: string; rows
           ))}
         </select>
         <select className="input" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
-          <option value="invite">Sort: invite ID (sheet order)</option>
-          <option value="creator">Sort: creator</option>
-          <option value="fee">Sort: agreed fee</option>
-          <option value="activity">Sort: last activity</option>
+          <option value="invite">Sort: roster order</option>
+          <option value="creator">Sort: name</option>
+          <option value="fee">Sort: locked fee</option>
+          <option value="activity">Sort: latest activity</option>
         </select>
       </div>
       <div className="overflow-x-auto">
         <table className="data" data-testid="invitation-table">
           <thead>
             <tr>
-              <th>Invite</th>
               <th>Creator</th>
               <th>Status</th>
               <th>Fee</th>
@@ -95,24 +97,23 @@ export function InvitationTable({ runId, rows, offsetMs }: { runId: string; rows
           <tbody>
             {shown.map((r) => (
               <tr key={r.inviteId} data-invite={r.inviteId} data-status={r.finalStatus ?? r.state}>
-                <td className="whitespace-nowrap">
-                  <Link className="link mono" href={`/runs/${runId}/inv/${encodeURIComponent(r.inviteId)}`}>
-                    {r.inviteId}
-                  </Link>
-                </td>
                 <td>
-                  <div className="font-medium">{r.creatorName}</div>
-                  <div className="text-xs text-stone-500">{r.creatorEmail}</div>
+                  <Link className="font-semibold text-ink hover:text-leaf" href={r.href ?? `/runs/${runId}/inv/${encodeURIComponent(r.inviteId)}`} scroll={false}>
+                    {r.creatorName}
+                  </Link>
+                  <div className="text-xs text-ink-soft">
+                    {r.inviteId} · {r.creatorEmail}
+                  </div>
                 </td>
                 <td>
                   <div className="flex flex-wrap gap-1">
-                    <Badge>{r.finalStatus ?? r.state}</Badge>
+                    {r.founder ? <StatusPill status={r.founder.key} label={r.founder.label} /> : <Badge>{r.finalStatus ?? r.state}</Badge>}
                     {r.bounced && <Badge tone="bounced">bounced</Badge>}
                     {r.lateReply && <Badge tone="late">late reply</Badge>}
                     {r.lastEmailStatus === "failed" && <Badge tone="failed">send failed</Badge>}
                     {r.lastEmailStatus === "blocked" && <Badge tone="blocked">guard blocked</Badge>}
                   </div>
-                  {r.finalReason && <div className="mt-0.5 text-xs text-stone-500">{r.finalReason}</div>}
+                  {(r.founder?.sub || r.finalReason) && <div className="mt-0.5 text-xs text-ink-soft">{r.founder?.sub ?? r.finalReason}</div>}
                 </td>
                 <td className="whitespace-nowrap font-medium">{r.finalStatus === "CONFIRMED" ? inr(r.agreedFee) : "—"}</td>
                 <td className="whitespace-nowrap text-xs text-stone-600">
@@ -124,7 +125,7 @@ export function InvitationTable({ runId, rows, offsetMs }: { runId: string; rows
             ))}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-6 text-center text-stone-500">
+                <td colSpan={6} className="py-6 text-center text-ink-soft">
                   No invitations match these filters.
                 </td>
               </tr>
