@@ -210,6 +210,18 @@ Two independent schedulers, so one failing never stalls a run (D38):
 ### How inbound email is wired
 Every creator email carries `Reply-To: inv-<inviteId>.<runShortId>@<INBOUND_DOMAIN>` (Gmail: `you+inv-…@gmail.com`). Resend's `email.received` webhook (Svix-verified) carries metadata only, so the app fetches the body via the Receiving API, stores it idempotently (unique provider id) and matches it to an invitation by token → `In-Reply-To`/`References` → `[INV-xxx]` subject + sender → sender with one open invitation. Unmatched mail is shown on `/health`, never dropped. `email.bounced` marks the invite bounced (D16).
 
+## Freeze before submission
+
+`scripts/freeze.ts` cleans test data out of a database. It is a **dry run by default** and prints every run it would keep and delete:
+
+```bash
+DATABASE_URL=<neon production url> npx tsx scripts/freeze.ts            # dry run: lists what would be deleted
+DATABASE_URL=<neon production url> npx tsx scripts/freeze.ts --apply    # delete
+DATABASE_URL=<neon production url> npx tsx scripts/freeze.ts --keep <runId,runId>   # keep specific runs instead
+```
+
+It keeps the newest demo run and the newest live run, deletes every other run (sandbox and test runs, with their invitations, messages, readings and decisions), and removes global suppression rows that were created by sandbox runs (D36). Audit and AI-cost logs, settings and the brand profile are kept.
+
 ## Environment variables
 
 Names only (see `.env.example`): `DATABASE_URL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `EMAIL_PROVIDER`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM`, `INBOUND_DOMAIN`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`, `CRON_SECRET`, `NEXT_PUBLIC_SITE_URL`, `AI_COST_CEILING_USD`, `EMAIL_DAILY_LIMIT`, `LANGFUSE_*` (optional, not wired in V1). Missing variables are listed in a banner on every page and on `/health`, rather than taking the site down.
