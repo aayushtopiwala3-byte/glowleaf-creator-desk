@@ -13,6 +13,7 @@ import { CampaignCard } from "@/components/CampaignCard";
 import { DecisionCard } from "@/components/DecisionCard";
 import { Empty } from "@/components/ui";
 import { DewdropArt } from "@/components/icons";
+import { Onboarding } from "@/components/Onboarding";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
 
   return (
     <div className="space-y-8">
+      <Onboarding />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-ink-soft">Today</p>
@@ -135,7 +137,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
                 <Link href={`/campaigns/${c.run.id}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 hover:bg-cream/60">
                   <span>
                     <span className="font-semibold text-ink">{c.name}</span>
-                    <span className="ml-2 text-xs text-ink-soft">{istWhen(c.run.completedAt ?? c.run.uploadedAt)}</span>
+                    <span className="ml-2 text-xs text-ink-soft">{istWhen(c.run.uploadedAt)} · {plural(c.counts.total, "creator")}</span>
                   </span>
                   <span className="tabular text-sm text-ink-soft">
                     {c.counts.CONFIRMED} locked · {formatInr(c.money.committed)}

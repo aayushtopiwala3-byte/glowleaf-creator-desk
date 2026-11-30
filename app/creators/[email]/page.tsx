@@ -37,7 +37,7 @@ export default async function CreatorProfile({ params }: { params: Promise<{ ema
       </header>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Campaigns" value={c.campaigns} />
-        <Stat label="Says yes" value={c.acceptanceRate === null ? "—" : `${Math.round(c.acceptanceRate * 100)}%`} hint={`${c.confirmed} of ${c.settled} settled`} />
+        <Stat label="Says yes" value={c.acceptanceRate === null ? "—" : `${Math.round(c.acceptanceRate * 100)}%`} hint={c.settled ? `${c.settledYes} of ${c.settled} in finished campaigns` : "after their first finished campaign"} />
         <Stat label="Usually settles" value={c.avgVsStandardPct === null ? "—" : `${c.avgVsStandardPct >= 0 ? "+" : "−"}${Math.round(Math.abs(c.avgVsStandardPct))}%`} hint="vs standard fee" />
         <Stat label="Typical reply" value={replyTimeLabel(c.typicalReplyMin)} />
       </div>

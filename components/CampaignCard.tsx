@@ -18,6 +18,9 @@ export function CampaignCard({ c }: { c: CampaignSummary }) {
           <CampaignPill status={c.run.status} practice={c.practice} />
           <h3 className="mt-2 truncate font-display text-lg font-semibold text-ink group-hover:text-leaf">{c.name}</h3>
           <p className="mt-0.5 text-xs text-ink-soft">{when}</p>
+          <p className="tabular mt-0.5 text-xs text-ink-soft" data-testid="campaign-meta">
+            {istWhen(c.run.uploadedAt)} · {plural(c.counts.total, "creator")}
+          </p>
         </div>
         {c.run.status !== "REJECTED" && <GlowRing done={c.accounted} total={c.counts.total} live={live} size={76} />}
       </div>

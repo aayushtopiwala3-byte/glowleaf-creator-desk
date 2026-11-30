@@ -107,6 +107,8 @@ describe("founder copy (§3)", () => {
   });
   it("campaign names and relative times", () => {
     expect(campaignName(["Glow Serum Launch", "Glow Serum Launch", "Night Cream"])).toBe("Glow Serum Launch + 1 more");
+    // V4 §5.2: first in sheet order, not alphabetical or most common
+    expect(campaignName(["Vitamin C Glow Serum Launch", "Night Cream", "Night Cream"])).toBe("Vitamin C Glow Serum Launch + 1 more");
     expect(relative(new Date(Date.now() + 112 * 60000))).toBe("in 1 h 52 min");
   });
 });
@@ -145,6 +147,9 @@ describe("creator memory (§6.1)", () => {
     await reply(db, a.runId, "I can do it for 12,000");
     const b = await createRun(db, { buffer: singleRoster("memo@example.com"), fileName: "b.xlsx", mode: "live" });
     await reply(db, b.runId, "12k works for me");
+    // V4 §5.4: rates count finished campaigns only — wrap both (every creator is accounted for).
+    await tickRun(db, a.runId);
+    await tickRun(db, b.runId);
     c = (await creatorSummaries(db, { email: "memo@example.com" }))[0];
     expect(c.campaigns).toBe(2);
     expect(c.acceptanceRate).toBe(1);

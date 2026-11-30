@@ -23,6 +23,8 @@ export interface CreatorSummary {
   campaigns: number;
   confirmed: number;
   settled: number;
+  /** locked deals inside finished campaigns (the numerator of acceptanceRate) */
+  settledYes: number;
   acceptanceRate: number | null;
   avgVsStandardPct: number | null;
   typicalReplyMin: number | null;
@@ -42,7 +44,7 @@ function median(xs: number[]): number | null {
 }
 
 export async function creatorSummaries(db: DB, opts: { includePractice?: boolean; email?: string } = {}): Promise<CreatorSummary[]> {
-  const runWhere = opts.includePractice ? ne(runs.status, "REJECTED") : and(eq(runs.mode, "live"), ne(runs.status, "REJECTED"));
+  const runWhere = opts.includePractice ? and(eq(runs.source, "user"), ne(runs.status, "REJECTED")) : and(eq(runs.source, "user"), eq(runs.mode, "live"), ne(runs.status, "REJECTED"));
   const rs = await db.select().from(runs).where(runWhere).orderBy(desc(runs.uploadedAt)).limit(500);
   if (!rs.length) return [];
   const runIds = rs.map((r) => r.id);
@@ -74,7 +76,8 @@ export async function creatorSummaries(db: DB, opts: { includePractice?: boolean
       const run = runById.get(inv.runId)!;
       return { inv, run, campaign: run.displayName ?? campaignName(allCampaigns.get(inv.runId) ?? []), replyMin };
     });
-    const settledDeals = deals.filter((d) => d.inv.finalStatus && TERMINAL.includes(d.inv.finalStatus) && d.inv.finalReason !== "previously asked not to be emailed");
+    // V4 §5.4: rates only count finished (wrapped) campaigns, so a creator shows "—" rather than "0%" until one ends.
+    const settledDeals = deals.filter((d) => d.run.status === "COMPLETE" && d.inv.finalStatus && TERMINAL.includes(d.inv.finalStatus) && d.inv.finalReason !== "previously asked not to be emailed");
     const confirmed = deals.filter((d) => d.inv.finalStatus === "CONFIRMED" && d.inv.agreedFee !== null);
     const premiums = confirmed.map((d) => ((d.inv.agreedFee! - d.inv.standardFee) / d.inv.standardFee) * 100);
     const n = notes.get(email);
@@ -86,7 +89,8 @@ export async function creatorSummaries(db: DB, opts: { includePractice?: boolean
       campaigns: new Set(mine.map((i) => i.runId)).size,
       confirmed: confirmed.length,
       settled: settledDeals.length,
-      acceptanceRate: settledDeals.length ? confirmed.length / settledDeals.length : null,
+      settledYes: settledDeals.filter((d) => d.inv.finalStatus === "CONFIRMED").length,
+      acceptanceRate: settledDeals.length ? settledDeals.filter((d) => d.inv.finalStatus === "CONFIRMED").length / settledDeals.length : null,
       avgVsStandardPct: premiums.length ? premiums.reduce((a, b) => a + b, 0) / premiums.length : null,
       typicalReplyMin: median(deals.map((d) => d.replyMin).filter((x): x is number => x !== null)),
       last: deals[0] ?? null,
