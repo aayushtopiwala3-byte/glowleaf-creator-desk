@@ -49,7 +49,7 @@ const PASSED_SUB: Record<string, string> = {
   "still unclear after clarification": "Unclear twice — treated as a no",
 };
 
-const DECISION_WORD: Record<string, string> = { approved: "approved", declined: "declined", self: "replying yourself" };
+const DECISION_WORD: Record<string, string> = { approved: "approved", declined: "declined", self: "replying yourself", dismissed: "dismissed" };
 
 export function topicFromReason(reason: string | null | undefined): string {
   const r = (reason ?? "").replace(/^asked for /, "");
@@ -131,13 +131,12 @@ export function greeting(now = new Date()): string {
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
-/** Human campaign name: most common `campaign` value; "Glow Serum Launch + 1 more" if several. */
+/** Human campaign name (V4 §5.2): the first campaign in sheet order; "Vitamin C Glow Serum Launch + 1 more"
+ *  if the file has several. `values` must be in sheet order. */
 export function campaignName(values: string[], fallback = "Untitled campaign"): string {
-  const counts = new Map<string, number>();
-  for (const v of values.map((x) => x.trim()).filter(Boolean)) counts.set(v, (counts.get(v) ?? 0) + 1);
-  if (!counts.size) return fallback;
-  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  return sorted.length > 1 ? `${sorted[0][0]} + ${sorted.length - 1} more` : sorted[0][0];
+  const distinct = [...new Set(values.map((x) => x.trim()).filter(Boolean))];
+  if (!distinct.length) return fallback;
+  return distinct.length > 1 ? `${distinct[0]} + ${distinct.length - 1} more` : distinct[0];
 }
 
 export function initialsOf(name: string): string {

@@ -13,7 +13,8 @@ import { invCtx, isSuppressed } from "./apply";
 import { loadRunContext } from "./context";
 import { createOutbound, dispatch } from "./outbox";
 
-export type DecisionKind = "approved" | "declined" | "self";
+/** V4 §3: "dismissed" — the founder closes a held invite without replying (nothing is sent). */
+export type DecisionKind = "approved" | "declined" | "self" | "dismissed";
 
 export function topicFor(category: string): string {
   return HOLDING_TOPIC[category as ExtraType] ?? "your request";
@@ -49,13 +50,14 @@ export async function decideEscalation(
   const topic = topicFor(e.category);
   const subject = followUpSubject(inv0.inviteId, inv0.campaign);
 
-  if (input.decision === "self") {
+  if (input.decision === "self" || input.decision === "dismissed") {
+    const d = input.decision;
     await db.transaction(async (tx) => {
-      await tx.insert(escalationResolutions).values({ id: newId(), invitationId: e.invitationId, decision: "self", note, messageId: null, decidedAt: now, decidedBy: by }).onConflictDoNothing();
-      await tx.update(escalations).set({ status: "resolved", resolvedNote: note ?? "Replying myself", resolvedBy: by, resolvedAt: now }).where(eq(escalations.id, e.id));
-      await tx.insert(decisions).values({ id: newId(), runId: e.runId, invitationId: e.invitationId, ruleId: "MANAGER", fromState: inv0.state, toState: inv0.state, inputs: { escalationId: e.id, decision: "self" }, explanation: `${by} chose to reply to ${inv0.creatorName} directly about ${topic}.`, actor: "manager", note, createdAt: now });
+      await tx.insert(escalationResolutions).values({ id: newId(), invitationId: e.invitationId, decision: d, note, messageId: null, decidedAt: now, decidedBy: by }).onConflictDoNothing();
+      await tx.update(escalations).set({ status: "resolved", resolvedNote: note ?? (d === "self" ? "Replying myself" : "Dismissed"), resolvedBy: by, resolvedAt: now }).where(eq(escalations.id, e.id));
+      await tx.insert(decisions).values({ id: newId(), runId: e.runId, invitationId: e.invitationId, ruleId: "MANAGER", fromState: inv0.state, toState: inv0.state, inputs: { escalationId: e.id, decision: d }, explanation: d === "self" ? `${by} chose to reply to ${inv0.creatorName} directly about ${topic}.` : `${by} dismissed this for ${inv0.creatorName}; nothing was sent.`, actor: "manager", note, createdAt: now });
     });
-    return { ok: true, decision: "self", messageId: null, delivery: null, mailto: `mailto:${inv0.creatorEmail}?subject=${encodeURIComponent(subject)}` };
+    return { ok: true, decision: d, messageId: null, delivery: null, mailto: d === "self" ? `mailto:${inv0.creatorEmail}?subject=${encodeURIComponent(subject)}` : null };
   }
 
   // Approve / decline: an email to a real creator on a live campaign needs the admin unlock.

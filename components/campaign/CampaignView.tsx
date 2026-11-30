@@ -18,12 +18,13 @@ import type { RunSettings } from "@/lib/settings-defaults";
 import type { Issue } from "@/lib/roster/types";
 import { isReservedDomain } from "@/lib/email/reserved";
 import { formatInr } from "@/lib/format";
-import { feeChip, founderStatus, istTime, istWhen, plural, relative, type Resolution } from "@/lib/ui/copy";
+import { feeChip, founderStatus, istTime, istWhen, relative, type Resolution } from "@/lib/ui/copy";
 import { moneyFor, needsYou, runName } from "@/lib/ui/data";
 import { GlowRing } from "../GlowRing";
 import { MoneyBar } from "../MoneyBar";
 import { DecisionCard } from "../DecisionCard";
-import { IssueList } from "../IssueList";
+import { IssueList, TidyUpList } from "../IssueList";
+import { deliveryTag, invitesHeadline, PRACTICE_NOTE, previewLine, SUMMARY_LEGEND, TEST_ADDRESS_NOTE, TEST_ADDRESSES_NOTE } from "@/lib/copy";
 import { CampaignPill, Card, Stat } from "../ui";
 import { InvitationTable, type InvView } from "../InvitationTable";
 import { StatusBoard } from "./StatusBoard";
@@ -154,13 +155,14 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
         post={postByInv.get(drawerInv.id) ?? null}
         reviewWindowDays={app.review_window_days}
         closeHref={sp.view === "list" ? `${selfHref}?view=list` : selfHref}
+        summarySent={sums.length > 0}
       />
     );
   }
 
   const outs = await db.select({ kind: messages.kind, to: messages.toAddr, status: messages.status, statusDetail: messages.statusDetail, sentAt: messages.sentAt, createdAt: messages.createdAt }).from(messages).where(and(eq(messages.runId, runId), eq(messages.direction, "out"))).orderBy(desc(messages.createdAt));
   const inviteMsgs = outs.filter((m) => m.kind === "invite" && m.status !== "blocked");
-  const simulatedNote = inviteMsgs.length && inviteMsgs.every((m) => isReservedDomain(m.to)) ? " (simulated: reserved test domain)" : inviteMsgs.length && practice ? " (simulated: sandbox)" : "";
+  const testNote = practice ? PRACTICE_NOTE : inviteMsgs.length && inviteMsgs.every((m) => isReservedDomain(m.to)) ? (inviteMsgs.length === 1 ? TEST_ADDRESS_NOTE : TEST_ADDRESSES_NOTE) : "";
   const summaryMsgs = outs.filter((m) => m.kind === "summary");
   const live = run.status === "ACTIVE";
   const view: InvView[] = rows.map((r, i) => ({
@@ -191,6 +193,7 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
   return (
     <div className="space-y-6">
       {practice && <div className="rounded-full bg-apricot-soft px-4 py-1.5 text-center text-sm font-semibold text-ink" data-testid="practice-ribbon">Practice — no real emails</div>}
+      {run.source === "test" && <div className="rounded-full bg-mist-bg px-4 py-1.5 text-center text-sm font-semibold text-mist" data-testid="test-ribbon">Automated test — created by the app&apos;s own checks, hidden from your pages</div>}
       <header className="flex flex-wrap items-start justify-between gap-5">
         <div className="min-w-0">
           <Link href="/campaigns" className="text-sm text-ink-soft hover:text-ink">← Campaigns</Link>
@@ -211,12 +214,18 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
 
       {sp.uploaded && (
         <div data-testid="upload-result" data-accepted="true" className="anim-rise rounded-[20px] border border-leaf/25 bg-leaf-soft p-4">
-          <div className="font-display text-xl font-semibold text-leaf">
-            {plural(inviteMsgs.length, "invite")} on {inviteMsgs.length === 1 ? "its" : "their"} way
-          </div>
+          <div className="font-display text-xl font-semibold text-leaf">{invitesHeadline(inviteMsgs.length)}</div>
           <p className="text-sm text-ink">
-            Accepted — {inviteMsgs.length} invitation{inviteMsgs.length === 1 ? "" : "s"} sent{simulatedNote}. We&apos;ll nudge silent creators after {settings.reminderAfterMin} minutes{realDeadline ? ` and send your summary by ${istTime(realDeadline)}` : ""}.
+            We&apos;ll nudge silent creators after {settings.reminderAfterMin} minutes{realDeadline ? ` and send your summary by ${istTime(realDeadline)}` : ""}.
           </p>
+          <p className="mt-0.5 text-xs text-ink-soft">
+            Accepted — {inviteMsgs.length} invitation{inviteMsgs.length === 1 ? "" : "s"} sent. {testNote}
+          </p>
+          {(run.warnings as Issue[]).length > 0 && (
+            <div className="mt-2">
+              <TidyUpList warnings={run.warnings as Issue[]} />
+            </div>
+          )}
         </div>
       )}
 
@@ -229,6 +238,10 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
             ))}
           </div>
         </section>
+      )}
+
+      {practice && live && (
+        <PracticeControls runId={run.id} creators={rows.filter((r) => !r.finalStatus).map((r) => ({ inviteId: r.inviteId, name: r.creatorName }))} />
       )}
 
       <section aria-labelledby="board-title">
@@ -272,18 +285,19 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
         >
           <div className="label mb-1.5">Exactly what we email you</div>
           <pre data-testid="summary-text" data-final={summary.final ? "true" : "false"} className="mono overflow-x-auto rounded-2xl bg-ink p-4 text-sm leading-relaxed text-cream">
-            {summary.lines.join("\n")}
+            {(summary.final ? summary.lines : summary.lines.map(previewLine)).join("\n")}
           </pre>
+          <p className="mt-2 text-xs text-ink-soft" data-testid="summary-legend">{SUMMARY_LEGEND}</p>
           {summaryMsgs.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-xs text-ink-soft">
               {summaryMsgs.map((m, i) => (
                 <li key={i}>
-                  To {m.to} · {m.status === "simulated" ? "simulated (test address)" : m.status} · {istWhen(m.sentAt ?? m.createdAt)}
+                  To {m.to} · {deliveryTag(m.status, { testAddress: isReservedDomain(m.to), practice })} · {istWhen(m.sentAt ?? m.createdAt)}
                 </li>
               ))}
             </ul>
           )}
-          {!summary.final && <p className="mt-2 text-xs text-ink-soft">“PENDING” only appears in this preview, for creators still in conversation. The email uses the four final statuses.</p>}
+          {!summary.final && <p className="mt-1 text-xs text-ink-soft">“Still talking” only appears in this preview. The email uses the four final words above.</p>}
           <p className="mt-1 text-xs text-ink-soft">
             Also at{" "}
             <a className="link mono" href={`/api/runs/${run.id}/summary`}>
@@ -309,7 +323,7 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
         <summary className="cursor-pointer list-none font-display text-lg font-semibold">Details</summary>
         <div className="mt-4 space-y-4 text-sm text-ink-soft">
           <p>
-            Source file <b className="text-ink">{run.fileName}</b> · uploaded {istWhen(run.uploadedAt)} IST · {practice ? "practice campaign — every email is simulated" : "live campaign"}.
+            Source file <b className="text-ink">{run.fileName}</b> · uploaded {istWhen(run.uploadedAt)} IST · {practice ? "practice campaign — nothing is emailed" : "live campaign"}.
           </p>
           <p>
             We nudge a creator after {settings.reminderAfterMin} minutes of silence, mark them “no reply” {settings.noResponseAfterMin} minutes after that, and wrap the campaign up within {settings.runDeadlineMin} minutes of the upload. Counter-offers {settings.counterEnabled ? "are on (once, at max)" : "are off"}; AI reading {settings.aiEnabled ? "is on" : "is off (rules only)"}.
@@ -317,14 +331,8 @@ export async function CampaignView({ runId, searchParams: sp, base, creatorFromP
           <p>AI spend for this campaign: ${run.aiCostUsd.toFixed(4)}{run.aiCeilingHit ? " — cap reached, now read by rules" : ""}.</p>
           {(run.warnings as Issue[]).length > 0 && (
             <div>
-              <div className="label mb-2">We tidied {(run.warnings as Issue[]).length} formatting thing{(run.warnings as Issue[]).length === 1 ? "" : "s"} in the file</div>
-              <IssueList issues={run.warnings as Issue[]} />
-            </div>
-          )}
-          {practice && live && (
-            <div>
-              <div className="label mb-2">Practice controls</div>
-              <PracticeControls runId={run.id} creators={rows.filter((r) => !r.finalStatus).map((r) => ({ inviteId: r.inviteId, name: r.creatorName }))} />
+              <div className="label mb-2">Your file</div>
+              <TidyUpList warnings={run.warnings as Issue[]} />
             </div>
           )}
           <p>

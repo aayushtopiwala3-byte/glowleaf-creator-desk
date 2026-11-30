@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { IconCheck, IconSparkle } from "../icons";
+import { topicFromReason } from "@/lib/ui/copy";
 
 interface ApiInv {
   inviteId: string;
@@ -26,7 +27,7 @@ function toastFor(prev: ApiInv | undefined, cur: ApiInv): string | null {
     case "CONFIRMED":
       return `${first} just locked at ${inr(cur.agreedFee)}`;
     case "ESCALATED":
-      return `${first} needs you${cur.reason ? `: ${cur.reason.replace(/^asked for /, "")}` : ""}`;
+      return `${first} needs you: ${topicFromReason(cur.reason)}`;
     case "DECLINED":
       return `${first} passed`;
     case "NO_RESPONSE":

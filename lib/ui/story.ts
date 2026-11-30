@@ -26,7 +26,8 @@ const fee = (inputs: unknown): number | null => {
   return f && f.length === 1 ? f[0].value : null;
 };
 
-export function storyFor(inv: InvLike, decisions: Dec[], resolution: { decision: string; note: string | null } | null): string[] {
+export function storyFor(inv: InvLike, decisions: Dec[], resolution: { decision: string; note: string | null } | null, opts: { holdingNoteSent?: boolean } = {}): string[] {
+  const holding = opts.holdingNoteSent ?? true;
   const first = inv.creatorName.split(" ")[0] || "They";
   const out: string[] = [];
   const max = formatInr(inv.maxFee);
@@ -34,6 +35,10 @@ export function storyFor(inv: InvLike, decisions: Dec[], resolution: { decision:
   for (const d of decisions) {
     const rule = d.ruleId.replace("+GUARD", "");
     const ask = fee(d.inputs);
+    if (d.ruleId === "R-01+GUARD") {
+      out.push(`We didn't send ${first}'s invite: a safety check found a fee above ${max} in your file's text, so nothing went to ${first}.`);
+      continue;
+    }
     switch (rule) {
       case "R-01":
         out.push(`We invited ${first} at your standard fee, ${formatInr(inv.standardFee)}.`);
@@ -64,7 +69,7 @@ export function storyFor(inv: InvLike, decisions: Dec[], resolution: { decision:
         out.push(`${first} opted out earlier, so we didn't email them.`);
         break;
       case "R-04":
-        out.push(`${first} asked about ${topicFromReason(inv.escalationReason ?? inv.finalReason)}. That's your call, so we paused and flagged it for you${d.ruleId.includes("GUARD") ? "" : " — they got a neutral note saying you'll reply"}.`);
+        out.push(`${first} asked about ${topicFromReason(inv.escalationReason ?? inv.finalReason)}. That's your call, so we paused and flagged it for you${d.ruleId.includes("GUARD") || !holding ? "" : ` — ${first} got a neutral note saying you'll reply`}.`);
         break;
       case "R-11":
         out.push(`No reply, so we sent one friendly nudge.`);
@@ -84,7 +89,7 @@ export function storyFor(inv: InvLike, decisions: Dec[], resolution: { decision:
     if (d.ruleId.includes("GUARD")) out.push(`A safety check stopped one of our emails, so we paused ${first} for you.`);
   }
   if (resolution) {
-    const what = resolution.decision === "approved" ? "You approved it and we sent your reply." : resolution.decision === "declined" ? "You declined politely and we sent your reply." : "You chose to reply yourself.";
+    const what = resolution.decision === "approved" ? "You approved it and we sent your reply." : resolution.decision === "declined" ? "You declined politely and we sent your reply." : resolution.decision === "dismissed" ? "You dismissed it — nothing was sent." : "You chose to reply yourself.";
     out.push(what);
   }
   // Keep the story short: the invite line plus the last few meaningful beats.

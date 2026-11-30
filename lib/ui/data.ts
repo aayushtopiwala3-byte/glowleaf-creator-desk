@@ -2,7 +2,7 @@
 
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { escalationResolutions, escalations, invitations, runs } from "../db/schema";
+import { escalationResolutions, escalations, invitations, messages, runs } from "../db/schema";
 import { computeCounts, type RunCounts } from "../counts";
 import { campaignName } from "./copy";
 
@@ -56,7 +56,8 @@ export function runName(run: RunRow, rows: InvRow[]): string {
 }
 
 export async function campaignSummaries(db: DB, opts: { includePractice?: boolean; limit?: number; runIds?: string[] } = {}): Promise<CampaignSummary[]> {
-  const where = opts.runIds ? inArray(runs.id, opts.runIds.length ? opts.runIds : ["-"]) : opts.includePractice ? undefined : eq(runs.mode, "live");
+  // V4 §1: founder views only ever show what a person did (source "user"); automated test runs never appear.
+  const where = opts.runIds ? inArray(runs.id, opts.runIds.length ? opts.runIds : ["-"]) : opts.includePractice ? eq(runs.source, "user") : and(eq(runs.source, "user"), eq(runs.mode, "live"));
   const rs = await db.select().from(runs).where(where).orderBy(desc(runs.uploadedAt)).limit(opts.limit ?? 200);
   if (!rs.length) return [];
   const ids = rs.map((r) => r.id);
@@ -84,6 +85,8 @@ export interface NeedsYouItem {
   inv: InvRow;
   run: RunRow;
   campaign: string;
+  /** a neutral holding note actually went to the creator */
+  holdingNoteSent: boolean;
 }
 
 /** Open escalations without a manager decision, newest first (V3 §5.1 "Needs you"). */
@@ -96,13 +99,15 @@ export async function needsYou(db: DB, opts: { includePractice?: boolean; runId?
   const invs = await db.select().from(invitations).where(inArray(invitations.id, open.map((e) => e.invitationId)));
   const rs = await db.select().from(runs).where(inArray(runs.id, [...new Set(open.map((e) => e.runId))]));
   const allInvs = await db.select({ runId: invitations.runId, campaign: invitations.campaign }).from(invitations).where(inArray(invitations.runId, rs.map((r) => r.id)));
+  const holding = new Set((await db.select({ inv: messages.invitationId }).from(messages).where(and(inArray(messages.invitationId, open.map((e) => e.invitationId)), eq(messages.kind, "holding"), inArray(messages.status, ["sent", "simulated", "queued", "sending"])))).map((m) => m.inv));
   const out: NeedsYouItem[] = [];
   for (const e of open) {
     const inv = invs.find((i) => i.id === e.invitationId);
     const run = rs.find((r) => r.id === e.runId);
     if (!inv || !run) continue;
+    if (!opts.runId && run.source !== "user") continue;
     if (!opts.includePractice && !opts.runId && run.mode === "sandbox") continue;
-    out.push({ escalation: e, inv, run, campaign: run.displayName ?? campaignName(allInvs.filter((x) => x.runId === run.id).map((x) => x.campaign)) });
+    out.push({ escalation: e, inv, run, campaign: run.displayName ?? campaignName(allInvs.filter((x) => x.runId === run.id).map((x) => x.campaign)), holdingNoteSent: holding.has(e.invitationId) });
   }
   return out;
 }

@@ -1,18 +1,19 @@
-// V3 §2.2 — the one quiet place for reviewers and the curious. Every route stays alive at its URL.
+// V3 §2.2 / V4 §2 — the one quiet place for reviewers and the curious. Every route stays alive at its URL.
 
 import Link from "next/link";
 import { Card } from "./ui";
+import { StartFresh } from "./StartFresh";
 
 const LINKS = [
-  { href: "/health", title: "System health", body: "Database, schedulers, email, AI and costs — every dependency's last success or failure." },
-  { href: "/evals", title: "Self-test", body: "Runs the full golden suite and kill criteria live, on a throwaway database." },
-  { href: "/api-docs", title: "API docs", body: "Every endpoint the app exposes, with curl examples." },
-  { href: "/why", title: "How it decides", body: "The Nine Checks, the components map, and why code decides while AI only reads." },
-  { href: "/sandbox", title: "Practice mode", body: "Play any creator yourself and fast-forward the clock. Nothing is emailed." },
-  { href: "/outbox", title: "All emails (raw)", body: "Every email in and out, with delivery status and safety-check results." },
+  { href: "/evals", title: "Automatic checks", body: "Runs every scripted scenario and the must-never-happen checks live, on a throwaway database." },
+  { href: "/health", title: "System health", body: "Database, timers, email, AI and costs — when each last worked or failed." },
+  { href: "/api-docs", title: "Developer API", body: "Every endpoint the app exposes, with examples." },
+  { href: "/why", title: "How it decides", body: "Every rule, the nine safety checks, and why code decides while AI only reads." },
+  { href: "/outbox", title: "All emails (raw log)", body: "Every email in and out, with delivery details." },
+  { href: "/sandbox", title: "Practice tools", body: "Reply as any creator in a practice campaign and skip the clock ahead. Nothing is emailed." },
 ];
 
-export function UnderTheHood() {
+export function UnderTheHood({ admin = false }: { admin?: boolean }) {
   return (
     <Card id="under-the-hood" title="Under the hood" subtitle="For reviewers and the curious. None of this is needed to run a campaign.">
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -25,6 +26,9 @@ export function UnderTheHood() {
           </li>
         ))}
       </ul>
+      <div className="mt-5">
+        <StartFresh admin={admin} />
+      </div>
     </Card>
   );
 }

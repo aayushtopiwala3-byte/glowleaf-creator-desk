@@ -111,7 +111,7 @@ export function InvitationTable({ runId, rows, offsetMs }: { runId: string; rows
                     {r.bounced && <Badge tone="bounced">bounced</Badge>}
                     {r.lateReply && <Badge tone="late">late reply</Badge>}
                     {r.lastEmailStatus === "failed" && <Badge tone="failed">send failed</Badge>}
-                    {r.lastEmailStatus === "blocked" && <Badge tone="blocked">guard blocked</Badge>}
+                    {r.lastEmailStatus === "blocked" && <Badge tone="blocked">held by a safety check</Badge>}
                   </div>
                   {(r.founder?.sub || r.finalReason) && <div className="mt-0.5 text-xs text-ink-soft">{r.founder?.sub ?? r.finalReason}</div>}
                 </td>

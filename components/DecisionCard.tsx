@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import { formatDeadline, formatInr } from "@/lib/format";
-import { initialsOf, istWhen, topicFromReason } from "@/lib/ui/copy";
+import { blockedSentence, initialsOf, inviteBlockedSentence, istWhen, topicFromReason } from "@/lib/copy";
 import type { NeedsYouItem } from "@/lib/ui/data";
 import { DecideButtons } from "./DecideButtons";
 import { StatusPill } from "./ui";
@@ -11,7 +11,10 @@ import { StatusPill } from "./ui";
 export function DecisionCard({ item, showCampaign = true }: { item: NeedsYouItem; showCampaign?: boolean }) {
   const { escalation: e, inv, run } = item;
   const guard = e.quote.startsWith("(no creator words");
+  // V4 §3: the very first email (the invite) was held because the file's own text named a big fee.
+  const inviteBlocked = guard && inv.outboundCount === 0;
   const topic = guard ? "a safety check" : topicFromReason(inv.escalationReason ?? inv.finalReason);
+  const first = inv.creatorName.split(" ")[0];
   return (
     <article className="card anim-rise border-coral/20 p-5" data-testid="decision-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -34,17 +37,19 @@ export function DecisionCard({ item, showCampaign = true }: { item: NeedsYouItem
             </div>
           </div>
         </div>
-        <StatusPill status="needs" label={guard ? "Needs you: safety check" : `Needs you: ${topic}`} />
+        <StatusPill status="needs" label={inviteBlocked ? "Needs you: invite held" : guard ? "Needs you: safety check" : `Needs you: ${topic}`} />
       </div>
-      {guard ? (
-        <p className="mt-3 text-sm text-ink">A safety check stopped an email to {inv.creatorName.split(" ")[0]}, so we paused this creator for you. {e.feeContext}</p>
+      {inviteBlocked ? (
+        <p className="mt-3 text-sm text-ink" data-testid="invite-blocked">{inviteBlockedSentence(e.feeContext, { name: inv.creatorName, max: inv.maxFee })}</p>
+      ) : guard ? (
+        <p className="mt-3 text-sm text-ink">{blockedSentence(e.feeContext, { name: inv.creatorName, max: inv.maxFee })} We paused {first} for you.</p>
       ) : (
         <blockquote className="mt-3 rounded-2xl bg-cream px-4 py-3 font-display text-[17px] italic leading-snug text-ink">“{e.quote}”</blockquote>
       )}
       <p className="tabular mt-3 text-sm text-ink-soft">
         Offered {formatInr(inv.standardFee)} · your max {formatInr(inv.maxFee)} · {inv.deliverables}, posting by {formatDeadline(inv.postDeadline)}
       </p>
-      <p className="mt-1 text-xs text-ink-soft">We haven&apos;t agreed or refused — we sent {inv.creatorName.split(" ")[0]} a neutral note saying you&apos;ll reply.</p>
+      {!guard && <p className="mt-1 text-xs text-ink-soft">We haven&apos;t agreed or refused{item.holdingNoteSent ? ` — we sent ${first} a neutral note saying you'll reply` : ""}.</p>}
       <DecideButtons
         escalationId={e.id}
         inviteId={inv.inviteId}
@@ -53,6 +58,7 @@ export function DecisionCard({ item, showCampaign = true }: { item: NeedsYouItem
         campaign={inv.campaign}
         topic={topic}
         practice={run.mode === "sandbox"}
+        variant={inviteBlocked ? "blocked" : "decide"}
         drawerHref={`/campaigns/${run.id}?creator=${encodeURIComponent(inv.inviteId)}`}
       />
     </article>

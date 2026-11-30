@@ -32,6 +32,17 @@ const TIMERS = [
   { key: "review_window_days", label: "Product-use window before posting", unit: "days" },
 ] as const;
 
+const OTHER_LABELS: Record<string, string> = { digest_enabled: "Morning digest", brand_profile: "Brand profile", suppression: "Opt-out list" };
+function settingLabel(key: string): string {
+  return SWITCHES.find((s) => s.key === key)?.label ?? TIMERS.find((t) => t.key === key)?.label ?? OTHER_LABELS[key] ?? key.replace(/_/g, " ");
+}
+function plainValue(v: unknown): string {
+  if (v === true) return "on";
+  if (v === false) return "off";
+  if (v === null || v === undefined) return "—";
+  return typeof v === "object" ? "updated" : String(v);
+}
+
 function Locked() {
   return (
     <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-ink-soft">
@@ -221,7 +232,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         {!admin && supp.length > 0 && <Locked />}
       </Card>
 
-      <UnderTheHood />
+      <UnderTheHood admin={admin} />
 
       {changes.length > 0 && (
         <details className="card-flat p-5 text-xs text-ink-soft">
@@ -231,7 +242,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               const d = c.detail as { key: string; old: unknown; new: unknown };
               return (
                 <li key={c.id}>
-                  {istWhen(c.createdAt)} — <b>{d.key}</b>: {JSON.stringify(d.old)} → {JSON.stringify(d.new)}
+                  {istWhen(c.createdAt)} — <b>{settingLabel(d.key)}</b>: {plainValue(d.old)} → {plainValue(d.new)}
                 </li>
               );
             })}

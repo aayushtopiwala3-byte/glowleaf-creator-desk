@@ -2,8 +2,6 @@ import type { Metadata, Viewport } from "next";
 import { Fraunces, Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
-import { commitSha, repoUrl } from "@/lib/env";
-import { safeModelId } from "@/lib/ai/model";
 import { getDb } from "@/lib/db/client";
 import { brandTheme, type BrandTheme } from "@/lib/ui/brand";
 import { GlobalBanners } from "@/components/GlobalBanners";
@@ -33,8 +31,6 @@ async function theme(): Promise<BrandTheme> {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const sha = commitSha();
-  const repo = repoUrl();
   const t = await theme();
   return (
     <html lang="en-IN" className={`${fraunces.variable} ${jakarta.variable} ${geistMono.variable} h-full antialiased`}>
@@ -72,22 +68,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <footer className="border-t border-line pb-24 md:pb-0">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-ink-soft">
             <span>Every fee decision is made by code inside your approved maximum. AI only reads replies, and its readings are labelled.</span>
-            <span className="flex flex-wrap items-center gap-3">
-              <Link href="/settings#under-the-hood" className="link">Under the hood</Link>
-              <span>
-                Model <code className="mono">{safeModelId()}</code>
-              </span>
-              <span>
-                Build{" "}
-                {repo && sha !== "local" ? (
-                  <a className="link mono" href={`${repo}/commit/${sha}`} target="_blank" rel="noreferrer">
-                    {sha.slice(0, 7)}
-                  </a>
-                ) : (
-                  <code className="mono">{sha.slice(0, 7)}</code>
-                )}
-              </span>
-            </span>
+            <Link href="/settings#under-the-hood" className="link">Under the hood</Link>
           </div>
         </footer>
         <MobileTabBar />

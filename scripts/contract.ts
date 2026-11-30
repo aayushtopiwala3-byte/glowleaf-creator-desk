@@ -4,6 +4,7 @@
 // /runs/{id}/inv/{inviteId} URLs still render with run-status + summary-text, that every frozen API
 // answers with its status code, and that every kept page URL still opens.
 
+import "./test-source";
 import { readFileSync } from "fs";
 
 const BASE = (process.argv.find((a) => a.startsWith("http")) ?? "http://localhost:3000").replace(/\/$/, "");
@@ -39,7 +40,8 @@ const html = async (path: string) => {
   check("/runs/{id} renders", run.status === 200, `HTTP ${run.status}`);
   check('/runs/{id} has data-testid="run-status"', run.text.includes('data-testid="run-status"'));
   check('/runs/{id} has data-testid="summary-text"', run.text.includes('data-testid="summary-text"'));
-  check("/runs/{id} shows the exact summary preview line", run.text.includes("INV-001 | PENDING | -"));
+  // V4 §2: while running, the page says "Still talking" where the API preview says PENDING (checked below).
+  check("/runs/{id} shows the summary preview line (\"Still talking\" on screen)", run.text.includes("INV-001 | Still talking | -"));
   const uploaded = await html(`/runs/${ub.runId}?uploaded=1`);
   check('/runs/{id}?uploaded=1 has data-testid="upload-result"', uploaded.text.includes('data-testid="upload-result"'));
   const inv = await html(`/runs/${ub.runId}/inv/INV-001`);
@@ -62,6 +64,7 @@ const html = async (path: string) => {
   check("GET /api/runs/{id} → 200", (await status("GET", `/api/runs/${ub.runId}`)) === 200);
   const sum = await fetch(`${BASE}/api/runs/${ub.runId}/summary`);
   check("GET /api/runs/{id}/summary → text/plain + X-Summary-Final", sum.status === 200 && (sum.headers.get("content-type") ?? "").includes("text/plain") && sum.headers.has("x-summary-final"));
+  check("API summary preview keeps PENDING (unchanged)", (await (await fetch(`${BASE}/api/runs/${ub.runId}/summary`)).text()) === "INV-001 | PENDING | -");
   check("POST sandbox replies on a live run → 403", (await status("POST", `/api/sandbox/runs/${ub.runId}/replies`, { inviteId: "INV-001", body: "yes" })) === 403);
   check("POST sandbox advance on a live run → 403", (await status("POST", `/api/sandbox/runs/${ub.runId}/advance`, { minutes: 1 })) === 403);
   check("POST /api/demo → 201", (await status("POST", "/api/demo", {})) === 201);

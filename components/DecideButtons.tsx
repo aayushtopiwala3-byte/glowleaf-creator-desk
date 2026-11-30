@@ -8,7 +8,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { IconCheck, IconMail, IconX } from "./icons";
 
-export function DecideButtons(p: { escalationId: string; inviteId: string; creatorName: string; creatorEmail: string; campaign: string; topic: string; practice: boolean; drawerHref?: string }) {
+export function DecideButtons(p: { escalationId: string; inviteId: string; creatorName: string; creatorEmail: string; campaign: string; topic: string; practice: boolean; drawerHref?: string; variant?: "decide" | "blocked" }) {
+  const blockedOnly = p.variant === "blocked";
   const [mode, setMode] = useState<null | "approved" | "declined">(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -36,7 +37,7 @@ export function DecideButtons(p: { escalationId: string; inviteId: string; creat
     }
   }
 
-  async function decide(decision: "approved" | "declined" | "self") {
+  async function decide(decision: "approved" | "declined" | "self" | "dismissed") {
     setErr(null);
     setBusy(true);
     try {
@@ -46,7 +47,8 @@ export function DecideButtons(p: { escalationId: string; inviteId: string; creat
       if (decision === "self" && j.mailto) {
         setDone(`Marked as yours — your email app should open now.`);
         window.location.href = j.mailto;
-      } else setDone(decision === "approved" ? `Approved — reply sent to ${first}${j.delivery ? ` (${j.delivery})` : ""}.` : `Declined politely — reply sent to ${first}${j.delivery ? ` (${j.delivery})` : ""}.`);
+      } else if (decision === "dismissed") setDone(`Dismissed — nothing was sent to ${first}.`);
+      else setDone(decision === "approved" ? `Approved — reply sent to ${first}${j.delivery ? ` (${j.delivery})` : ""}.` : `Declined politely — reply sent to ${first}${j.delivery ? ` (${j.delivery})` : ""}.`);
       setMode(null);
       setTimeout(() => router.refresh(), 600);
     } catch (e) {
@@ -67,15 +69,24 @@ export function DecideButtons(p: { escalationId: string; inviteId: string; creat
     <div className="mt-4">
       {!mode && (
         <div className="flex flex-wrap gap-2">
-          <button className="btn btn-primary" onClick={() => open("approved")} disabled={busy} data-testid="decide-approve">
-            <IconCheck /> Approve
-          </button>
-          <button className="btn btn-secondary" onClick={() => open("declined")} disabled={busy} data-testid="decide-decline">
-            <IconX /> Decline politely
-          </button>
-          <button className="btn btn-ghost" onClick={() => decide("self")} disabled={busy} data-testid="decide-self">
+          {!blockedOnly && (
+            <>
+              <button className="btn btn-primary" onClick={() => open("approved")} disabled={busy} data-testid="decide-approve">
+                <IconCheck /> Approve
+              </button>
+              <button className="btn btn-secondary" onClick={() => open("declined")} disabled={busy} data-testid="decide-decline">
+                <IconX /> Decline politely
+              </button>
+            </>
+          )}
+          <button className={`btn ${blockedOnly ? "btn-primary" : "btn-ghost"}`} onClick={() => decide("self")} disabled={busy} data-testid="decide-self">
             <IconMail /> I&apos;ll reply myself
           </button>
+          {blockedOnly && (
+            <button className="btn btn-secondary" onClick={() => decide("dismissed")} disabled={busy} data-testid="decide-dismiss">
+              <IconX /> Dismiss
+            </button>
+          )}
           {p.drawerHref && (
             <Link href={p.drawerHref} className="btn btn-ghost text-ink-soft">
               See the conversation

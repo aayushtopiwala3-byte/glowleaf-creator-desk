@@ -1,4 +1,4 @@
-// POST /api/escalations/{id}/decide — { decision: approved|declined|self, body?, note?, by? } (V3 §6.3).
+// POST /api/escalations/{id}/decide — { decision: approved|declined|self|dismissed, body?, note?, by? } (V3 §6.3, V4 §3).
 // Approve / decline send the (edited) drafted reply through the outbound guard; on live campaigns that
 // needs the admin cookie. "self" records the decision and returns a mailto link. Summary stays ESCALATED.
 
@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const Body = z.object({ decision: z.enum(["approved", "declined", "self"]), body: z.string().max(5000).optional(), note: z.string().max(2000).optional(), by: z.string().max(120).optional() });
+const Body = z.object({ decision: z.enum(["approved", "declined", "self", "dismissed"]), body: z.string().max(5000).optional(), note: z.string().max(2000).optional(), by: z.string().max(120).optional() });
 
 export const POST = guarded(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
   const { id } = await ctx.params;

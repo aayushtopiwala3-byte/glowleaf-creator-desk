@@ -6,7 +6,9 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { IssueList, type IssueView } from "./IssueList";
+import { IssueList, TidyUpList, type IssueView } from "./IssueList";
+import { invitesHeadline, plainFields, PRACTICE_NOTE, PRACTICE_UPLOAD, TEST_ADDRESS_NOTE, TEST_ADDRESSES_NOTE } from "@/lib/copy";
+import { isReservedDomain } from "@/lib/email/reserved";
 import { IconCheck, IconUpload } from "./icons";
 
 interface Result {
@@ -14,6 +16,7 @@ interface Result {
   message: string;
   runId?: string;
   invitesSent?: number;
+  invitations?: { creatorEmail: string; status: string }[];
   mode?: string;
   deadlineAt?: string;
   errors?: IssueView[];
@@ -73,6 +76,9 @@ export function UploadCard({ withPreview = false, autoOpen = true }: { withPrevi
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    // V4 §4: the secondary "Practice with this file" button posts the same file with mode=sandbox.
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    if (submitter?.name === "mode" && submitter.value === "sandbox") fd.set("mode", "sandbox");
     const f = fd.get("file");
     if (!(f instanceof File) || (f.size === 0 && !f.name)) {
       setResult({ accepted: false, message: "Rejected — nothing was sent to creators", errors: [{ code: "V-01", level: "ERROR", sheet: "File", row: null, field: "file", value: null, message: "No file was chosen.", fix: "Choose your roster (.xlsx) first." }] });
@@ -167,8 +173,8 @@ export function UploadCard({ withPreview = false, autoOpen = true }: { withPrevi
                   <span className="tabular">If everyone says yes at standard: {inr(preview.totals?.atStandard ?? 0)}</span>
                   <span className="tabular">At most (everyone at max): {inr(preview.totals?.atMax ?? 0)}</span>
                 </div>
-                {preview.practiceOnly && <p className="mt-2 text-xs text-ink-soft">Every address is on a test domain, so emails will be simulated rather than sent.</p>}
-                {!!preview.warnings?.length && <p className="mt-2 text-xs text-ink-soft">We&apos;ll tidy {preview.warnings.length} small formatting thing{preview.warnings.length === 1 ? "" : "s"} for you.</p>}
+                {preview.practiceOnly && <p className="mt-2 text-xs text-ink-soft">Every address is a test address (like example.com), so we&apos;ll show the emails here instead of sending them.</p>}
+                {!!preview.warnings?.length && <p className="mt-2 text-xs text-ink-soft">We&apos;ll tidy {preview.warnings.length} small thing{preview.warnings.length === 1 ? "" : "s"} in your file — nothing for you to fix.</p>}
               </div>
             )}
             {preview && !preview.ok && (
@@ -179,7 +185,7 @@ export function UploadCard({ withPreview = false, autoOpen = true }: { withPrevi
                     <li key={i} className="flex gap-2">
                       <span aria-hidden="true">☐</span>
                       <span>
-                        <b>{p.where}:</b> {p.message} <span className="text-ink-soft">{p.fix}</span>
+                        <b>{p.where}:</b> {plainFields(p.message)} <span className="text-ink-soft">{plainFields(p.fix)}</span>
                       </span>
                     </li>
                   ))}
@@ -195,6 +201,9 @@ export function UploadCard({ withPreview = false, autoOpen = true }: { withPrevi
           </button>
           <span className="text-xs text-ink-soft">If anything in the file is wrong, nothing is sent to creators.</span>
         </div>
+        <button type="submit" name="mode" value="sandbox" className="mt-2 text-sm font-semibold text-leaf underline-offset-4 hover:underline disabled:opacity-50" disabled={busy} data-testid="upload-practice">
+          {PRACTICE_UPLOAD}
+        </button>
       </form>
 
       {result && (
@@ -202,12 +211,19 @@ export function UploadCard({ withPreview = false, autoOpen = true }: { withPrevi
           {result.accepted ? (
             <div>
               <div className="flex items-center gap-2 font-display text-xl font-semibold text-leaf">
-                <IconCheck /> {result.invitesSent} invite{result.invitesSent === 1 ? "" : "s"} on {result.invitesSent === 1 ? "its" : "their"} way
+                <IconCheck /> {invitesHeadline(result.invitesSent ?? 0)}
               </div>
               <p className="mt-1 text-sm text-ink">
                 {times ? `We'll nudge silent creators at ${times.nudge} · you'll get the summary by ${times.summary}.` : "We'll nudge anyone who stays silent, and send you one summary."}
               </p>
-              <p className="mt-1 text-xs text-ink-soft">{result.message}</p>
+              <p className="mt-1 text-xs text-ink-soft">
+                Accepted — {result.invitesSent ?? 0} invitation{result.invitesSent === 1 ? "" : "s"} sent. {(() => {
+                  if (result.mode === "sandbox") return PRACTICE_NOTE;
+                  const to = (result.invitations ?? []).filter((i) => i.status === "INVITED").map((i) => i.creatorEmail);
+                  if (to.length && to.every(isReservedDomain)) return to.length === 1 ? TEST_ADDRESS_NOTE : TEST_ADDRESSES_NOTE;
+                  return "";
+                })()}
+              </p>
               {result.runId && (
                 <a className="btn btn-primary mt-3" href={`/runs/${result.runId}`}>
                   Open campaign
@@ -232,12 +248,9 @@ export function UploadCard({ withPreview = false, autoOpen = true }: { withPrevi
             </div>
           )}
           {result.warnings && result.warnings.length > 0 && (
-            <details className="mt-3">
-              <summary className="cursor-pointer text-sm font-semibold text-ink">We tidied {result.warnings.length} small formatting thing{result.warnings.length === 1 ? "" : "s"}</summary>
-              <div className="mt-2">
-                <IssueList issues={result.warnings} />
-              </div>
-            </details>
+            <div className="mt-3">
+              <TidyUpList warnings={result.warnings} />
+            </div>
           )}
         </div>
       )}

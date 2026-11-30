@@ -13,7 +13,8 @@ async function uploadOfficial(page: Page) {
   await expect(result).toContainText("on its way");
   await page.waitForURL(/\/runs\/[0-9a-f-]{36}\?uploaded=1/);
   await expect(page.getByTestId("run-status")).toBeVisible();
-  await expect(page.getByTestId("summary-text")).toHaveText("INV-001 | PENDING | -");
+  // V4 §2: the running preview says "Still talking" on screen (the API keeps PENDING)
+  await expect(page.getByTestId("summary-text")).toHaveText("INV-001 | Still talking | -");
   await expect(page.getByTestId("upload-result")).toContainText("Accepted — 1 invitation sent");
 }
 
