@@ -27,13 +27,13 @@ Before you record:
 
 **Show:** the green confirmation ("1 invite on its way · we'll nudge … · summary by …"), then the campaign page that opens by itself, with Riya under *Waiting*.
 
-**Say:** "Her address is on example.com, a reserved test domain, so the email is simulated rather than sent."
+**Say:** "Her address is a test address on example.com, so it's shown here instead of being sent. If I just want to try my own roster, *Practice with this file* runs it with nobody emailed."
 
 ## 1:00 – 1:20 · A broken file sends nothing
 
 **Click:** *New campaign* → choose `F-05_unknown_creator.xlsx`.
 
-**Say:** "Before anything is sent, it reads the file. This one invites a creator who isn't on the creator list — so it tells me what to fix, row by row, in plain words. If I press send anyway, the whole file is rejected and nothing goes to any creator; the manager named in the file gets the same list by email."
+**Say:** "Before anything is sent, it reads the file. This one invites a creator who isn't on the creator list — so it tells me what to fix, row by row, in plain words, no error codes. If I press send anyway, the whole file is rejected and nothing goes to any creator; the manager named in the file gets the same list by email."
 
 **Show:** the fix list in the preview (and, optionally, press the button to show "Rejected — nothing was sent to creators" with the checklist).
 
@@ -54,7 +54,7 @@ Narrate as cards move (updates arrive every few seconds; a small toast says who 
 
 **Click:** Priya's (or Vikram's) card → the drawer.
 
-**Say:** "Every creator explains itself in plain sentences — *What happened*: we invited Vikram at ten thousand, he asked for twenty-five, his max is fourteen, so we offered fourteen once. The full conversation is right below, and the rule-level details are folded away for anyone who wants them."
+**Say:** "Every creator explains itself in plain sentences — *What happened*: we invited Vikram at ten thousand, he asked for twenty-five, his max is fourteen, so we offered fourteen once. The full conversation is right below, and *Why this happened* shows exactly what we read in his email — each quote found in his own words — and that every safety check passed."
 
 **Click:** close → Neha's card.
 
@@ -84,7 +84,7 @@ Narrate as cards move (updates arrive every few seconds; a small toast says who 
 
 **Show:** the *Summary* block (status *Sent*).
 
-**Say:** "When every creator is locked or accounted for, I get one email, 'Creator outreach summary', one line per invitation, exactly in the brief's format. The same text is on the API for automated checks."
+**Say:** "While it runs, the preview says *Still talking* for anyone mid-conversation. When every creator is locked or accounted for, I get one email, 'Creator outreach summary', one line per invitation, exactly in the brief's format — the legend underneath says what each word means. The same text is on the API for automated checks."
 
 ## 3:30 – 3:45 · What stays human
 

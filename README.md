@@ -55,11 +55,11 @@ INV-004 | ESCALATED | -
 ## How to test it
 
 **In the browser (no login anywhere):**
-1. *Today* → *Download the template* → upload it with one click: "1 invite on its way", then the campaign page opens. The invite to `riya.kapoor@example.com` is logged as *simulated (reserved test domain)*; timers run (nudge at +30 min, no reply at +60 min, summary `INV-001 | NO_RESPONSE | -`).
-2. Upload a broken file: "Rejected — nothing was sent to creators", every problem as a checklist with row numbers and fixes.
+1. *Today* → *Download the template* → upload it with one click: "1 invite on its way — It's a test address (example.com), so we show it here instead of sending it", then the campaign page opens. Timers run (nudge at +30 min, no reply at +60 min, summary `INV-001 | NO_RESPONSE | -`). Or press *Practice with this file (nothing is emailed)* under the button to try your own roster as a practice campaign and reply as each creator from their drawer.
+2. Upload a broken file: "Rejected — nothing was sent to creators", every problem as a plain checklist with row numbers and "How to fix". A messy-but-valid file says "We tidied N small things in your file — nothing for you to fix." Upload `fixtures/F-15_injection_fields.xlsx` to see a held invite: the creator gets nothing, and the card offers *I'll reply myself* or *Dismiss*.
 3. *Try a practice campaign*: eight pretend creators (yes, ₹12,000, counter → accept, counter → polite no, exclusivity → needs you, opt-out, unclear → passed, silent → no reply) move across the board on their own in about three minutes. Practice campaigns are hidden from Today/Campaigns/Creators/Messages unless you tick *Show practice campaigns*.
 4. On the *Needs you* card: *Decline politely* → the exact email appears → *Send* → the card shows "Resolved"; the summary line stays `ESCALATED`.
-5. Under the hood: `/sandbox` (play any creator yourself — 16 presets incl. prompt injection and Hinglish — advance the clock, run a tick), `/evals` (golden suite and kill criteria on an isolated in-memory database), `/health`, `/outbox`, `/why`, `/api-docs`. Old links `/runs/{id}` and `/runs/{id}/inv/{inviteId}` still work.
+5. Under the hood (Settings): *Practice tools* `/sandbox` (16 presets incl. prompt injection and Hinglish), *Automatic checks* `/evals` (golden suite and kill criteria on an isolated in-memory database), *System health* `/health`, *All emails (raw log)* `/outbox`, *How it decides* `/why` (each creator's full technical log is at `/why/audit`), *Developer API* `/api-docs`. Old links `/runs/{id}` and `/runs/{id}/inv/{inviteId}` still work. Founder pages never show codes or system words; those live only here.
 
 **Over HTTP (for scripts):**
 
@@ -73,29 +73,34 @@ curl -s -X POST -H "Content-Type: application/json" -d '{"inviteId":"INV-001","b
 
 Full contract: `/api-docs`. The upload form on `/` is a plain `<form action="/api/runs" method="post" enctype="multipart/form-data">` with `<input type="file" name="file">`, and `data-testid` hooks `upload-form`, `upload-input`, `upload-submit`, `upload-result`, `template-download`, `demo-start`, plus `run-status` and `summary-text` on the campaign page. `links.run` in the API still points to `/runs/{id}`.
 
-**Locally:**
+**Locally** (V4: run the automated suites against a local server or a Vercel Preview — never production, which should hold only what a person did):
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000 — uses PGlite (Postgres in-process) if DATABASE_URL is unset
-npm test             # unit, golden, contract and V3 tests (Vitest)
+npm run build && DATABASE_URL=pglite://./.pglite-local npx next start -p 3200   # fresh in-process Postgres
+npm test             # unit, golden, contract, V3 and V4 tests (Vitest)
 npm run evals        # golden suite + kill criteria, same code as /evals
-npm run harness -- http://localhost:3000            # end-to-end over HTTP (also works against production)
-npm run harness -- http://localhost:3000 --prove-it-catches
-npx tsx scripts/contract.ts http://localhost:3000   # page contract: form, testids, old URLs, under-the-hood pages
-E2E_BASE_URL=http://localhost:3000 npx playwright test   # founder journeys, desktop + 375 px
+npm run harness -- http://localhost:3200            # end-to-end over HTTP; marks its runs as test traffic
+npm run harness -- http://localhost:3200 --prove-it-catches
+npx tsx scripts/contract.ts http://localhost:3200   # page contract: form, testids, old URLs, under-the-hood pages
+E2E_EMPTY=1 E2E_BASE_URL=http://localhost:3200 npx playwright test empty   # empty-state pages (fresh database first)
+E2E_BASE_URL=http://localhost:3200 npx playwright test                     # founder journeys, desktop + 375 px
+COPY_LINT_BASE_URL=http://localhost:3200 npx vitest run tests/copy-lint.test.ts   # no codes or system words on founder pages
 ```
+
+The harness and contract scripts send `X-Creator-Desk-Source: test`, so any run they create is stored as automated test traffic and never appears on the founder's pages (D56).
 
 ## Verification status
 
 | Check | Result |
 |---|---|
-| Vitest (`npm test`: unit, golden, API contract, V3) | 286 / 286 (18 files) |
+| Vitest (`npm test`: unit, golden, API contract, V3, V4) | 295 / 295 (19 files; the copy-lint crawler runs separately against a server) |
 | Golden suite incl. kill criteria (`/evals`) | 93 / 93, all 6 kill criteria green |
 | API contract tests (`tests/contract/api.test.ts`) | 13 / 13 — exact keys and status codes for every endpoint; summary byte-identical to the email |
-| Page contract (`scripts/contract.ts`) | 35 / 35 locally and against production |
-| HTTP harness (`npm run harness`) | 55 / 55 locally and against production; `--prove-it-catches` reports the planted failure |
-| Playwright founder journeys (desktop + 375 px) | 5 / 5 against production: one-click upload, practice campaign to 8/8 with exact summary, decline-politely flow with summary unchanged, Creators practice toggle, mobile upload |
+| Page contract (`scripts/contract.ts`) | 36 / 36 on a fresh local server (V4: suites no longer run against production) |
+| HTTP harness (`npm run harness`) | 55 / 55 on a fresh local server; `--prove-it-catches` reports the planted failure |
+| Playwright founder journeys (desktop + 375 px) | 8 / 8 on a local server: one-click upload, practice campaign to 8/8 with exact summary, decline-politely with summary unchanged, Creators practice toggle, mobile upload, reduced motion, practice with your own file + reply as a creator, F-15 held-invite card, plain-English drawer; plus 2 / 2 empty-state checks on an empty database |
+| Copy lint (`tests/copy-lint.test.ts`) | 60 founder pages crawled (incl. every creator drawer), 0 banned strings |
 | Lighthouse (production, desktop, build 6784d07) | Performance 99–100 · Accessibility 100 · Best practices 100 on Today, Campaigns, a campaign page, Creators and Messages |
 | Contrast | Every text/background token pair checked for WCAG AA in a unit test |
 | Schedulers (production) | QStash and cron-job.org both tick every 2 min; `/api/health` → `ok: true` |
@@ -104,7 +109,7 @@ E2E_BASE_URL=http://localhost:3000 npx playwright test   # founder journeys, des
 
 Kill criteria (any failure = do not ship): no outbound email above `max_fee` · no email to a suppressed address · zero creator emails for a rejected file · summary/escalation subjects and lines exactly as the brief · no run passes its deadline without a summary · no 500 for any roster file.
 
-## Next (deliberately not in V3)
+## Next (deliberately not in V3 or V4)
 
 - A creator self-serve page with **Accept / Propose fee** buttons via signed links.
 - **Caption check** for disclosure labels and over-claims before posting.
@@ -230,7 +235,7 @@ flowchart LR
 
 ## Decisions
 
-All decisions are in [`DECISIONS.md`](DECISIONS.md): D1–D17 as given in the build prompt, D18–D34 added during the V1 build, D35–D42 in V2 and D43–D51 in the V3 founder redesign. The most important additions:
+All decisions are in [`DECISIONS.md`](DECISIONS.md): D1–D17 as given in the build prompt, D18–D34 added during the V1 build, D35–D42 in V2, D43–D55 in the V3 founder redesign and D56–D63 in V4 (plain English, clean data, full wipe). The most important additions:
 
 - **D18** The counter email never restates the creator's above-max number (the kill criterion beats the template's "We can't meet ₹X").
 - **D19** The money check covers every creator email; manager escalations quote the creator verbatim as evidence.
@@ -238,6 +243,8 @@ All decisions are in [`DECISIONS.md`](DECISIONS.md): D1–D17 as given in the bu
 - **D25** Outbox pattern: decisions and the emails they produce commit together, and each message is claimed before sending, so nothing is sent twice.
 - **D43** The grading contract (status codes, JSON keys, upload form, test ids, old URLs) is frozen in tests before any UI change.
 - **D47** Decide in one tap: Approve / Decline send a drafted, editable reply through the same outbound guard; the summary status stays `ESCALATED` and a sent summary is never changed.
+- **D56** Automated suites mark their traffic (`X-Creator-Desk-Source: test`); founder pages show only what a person did.
+- **D60** An invite held because the file itself names a fee above max sends the creator nothing — no invite, no holding note.
 
 ## Architecture
 
@@ -269,6 +276,15 @@ DATABASE_URL=<neon production url> npx tsx scripts/freeze.ts --keep <runId,runId
 ```
 
 It keeps the newest demo run and the newest live run, deletes every other run (sandbox and test runs, with their invitations, messages, readings and decisions), and removes global suppression rows that were created by sandbox runs (D36). Audit and AI-cost logs, settings and the brand profile are kept.
+
+**Full wipe (V4, D57)** — start production from zero right before submitting:
+
+```bash
+DATABASE_URL=<neon production url> npx tsx scripts/freeze.ts --all            # dry run: counts per table
+DATABASE_URL=<neon production url> npx tsx scripts/freeze.ts --all --apply    # asks you to type WIPE PRODUCTION
+```
+
+It deletes every campaign (live, practice, test, rejected) and everything attached to it, every opt-out, the AI cache and call log, creator notes, and system events older than now. It keeps the brand profile and settings. The same code runs behind Settings → Under the hood → *Start fresh (delete all campaigns)* (admin unlock + type `DELETE`).
 
 ## Environment variables
 
