@@ -22,7 +22,7 @@ export default async function SandboxPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold">Sandbox</h1>
+        <h1 className="text-xl font-semibold">Practice tools</h1>
         <p className="text-sm text-stone-600">Play the creator. Replies go through exactly the same pipeline as real email (reader → checker → engine → guard); every email is simulated. Only sandbox runs accept injected replies.</p>
       </div>
       <Card>

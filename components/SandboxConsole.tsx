@@ -58,7 +58,7 @@ export function SandboxConsole({ runs, initialRun }: { runs: SandboxRun[]; initi
   if (!runs.length)
     return (
       <div className="rounded-lg border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm text-stone-600">
-        No active sandbox runs. Start the demo campaign on the home page, or upload a roster with <code className="mono">mode=sandbox</code> via the API.
+        No practice campaigns yet. Press Try a practice campaign on Today, or use Practice with this file under the upload button.
       </div>
     );
 
@@ -67,7 +67,7 @@ export function SandboxConsole({ runs, initialRun }: { runs: SandboxRun[]; initi
       <div className="space-y-3 lg:col-span-2">
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="block">
-            <span className="label">Sandbox run</span>
+            <span className="label">Practice campaign</span>
             <select className="input mt-1" value={runId} onChange={(e) => { setRunId(e.target.value); setInviteId(""); }}>
               {runs.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -103,13 +103,13 @@ export function SandboxConsole({ runs, initialRun }: { runs: SandboxRun[]; initi
         </label>
         <div className="flex flex-wrap gap-2">
           <button className="btn btn-primary" disabled={busy || !body.trim() || !inv} onClick={() => call(`/api/sandbox/runs/${runId}/replies`, { inviteId: inv, body, headers: preset?.headers, subject: preset?.subject }, `reply to ${inv}`)}>
-            Send reply as creator
+            Reply as this creator
           </button>
-          <button className="btn btn-secondary" disabled={busy} onClick={() => call(`/api/sandbox/runs/${runId}/advance`, { minutes: 5 }, "advance clock 5 min")}>
-            Advance clock 5 min
+          <button className="btn btn-secondary" disabled={busy} onClick={() => call(`/api/sandbox/runs/${runId}/advance`, { minutes: 5 }, "skip ahead 5 minutes")}>
+            Skip ahead 5 minutes
           </button>
-          <button className="btn btn-secondary" disabled={busy} onClick={() => call(`/api/tick`, {}, "tick")}>
-            Run tick now
+          <button className="btn btn-secondary" disabled={busy} onClick={() => call(`/api/tick`, {}, "check for replies")}>
+            Check for replies now
           </button>
           <Link className="btn btn-secondary" href={`/runs/${runId}`}>
             Open run page
