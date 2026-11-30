@@ -25,3 +25,9 @@ export function guarded<A extends unknown[]>(fn: (...args: A) => Promise<Respons
 export function json(data: unknown, status = 200, headers: Record<string, string> = {}) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
+
+/** V4 §1: automated suites mark their traffic with `X-Creator-Desk-Source: test`; everything else is a person. */
+export const SOURCE_HEADER = "x-creator-desk-source";
+export function requestSource(req: Request): "user" | "test" {
+  return (req.headers.get(SOURCE_HEADER) ?? "").trim().toLowerCase() === "test" ? "test" : "user";
+}

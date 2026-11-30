@@ -1,7 +1,7 @@
 // POST /api/demo — creates the demo sandbox campaign (optional { summaryEmail }).
 
 import { getDb } from "@/lib/db/client";
-import { guarded, json } from "@/lib/http";
+import { guarded, json, requestSource } from "@/lib/http";
 import { createDemoRun } from "@/lib/jobs/demo";
 import { isAdminRequest } from "@/lib/admin";
 
@@ -22,7 +22,7 @@ export const POST = guarded(async (req: Request) => {
   const emailIgnored = !!summaryEmail && !isAdminRequest(req);
   if (emailIgnored) summaryEmail = null;
   const db = await getDb();
-  const res = await createDemoRun(db, { summaryEmail });
+  const res = await createDemoRun(db, { summaryEmail, source: requestSource(req) });
   const accept = req.headers.get("accept") ?? "";
   if (accept.includes("text/html") && !accept.includes("application/json")) return Response.redirect(new URL(`/runs/${res.runId}`, req.url), 303);
   return json({ runId: res.runId, links: { run: `/runs/${res.runId}` }, summaryCopyTo: res.summaryCopyTo, invalidSummaryEmail: res.invalidSummaryEmail, summaryEmailIgnored: emailIgnored ? "Emailing the demo summary needs the admin password; the demo runs fully simulated." : null }, 201);

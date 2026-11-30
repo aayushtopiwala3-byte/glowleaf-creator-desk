@@ -6,6 +6,7 @@
 //   npx tsx scripts/harness.ts https://your-app.vercel.app
 //   npx tsx scripts/harness.ts <url> --prove-it-catches   (adds one deliberately wrong expectation)
 
+import "./test-source";
 import { buildFixtureFiles } from "../lib/evals/files";
 import { CASES } from "../lib/evals/cases";
 import { FILE_CASES, singleRoster } from "../lib/evals/runner";

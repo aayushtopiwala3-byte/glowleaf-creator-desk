@@ -106,11 +106,11 @@ export async function getHealth(db: DB): Promise<Health> {
     // §5.1: failures/blocks addressed to reserved test domains, or in sandbox runs, are test traffic
     // (golden suite, harness, sandbox). They are listed as "test" but never flag the health state.
     const bad = await db
-      .select({ status: messages.status, to: messages.toAddr, mode: runs.mode })
+      .select({ status: messages.status, to: messages.toAddr, mode: runs.mode, source: runs.source })
       .from(messages)
       .leftJoin(runs, eq(runs.id, messages.runId))
       .where(and(inArray(messages.status, ["failed", "blocked"]), gte(messages.createdAt, ago24)));
-    const isTest = (m: { to: string; mode: string | null }) => isReservedDomain(m.to) || m.mode === "sandbox";
+    const isTest = (m: { to: string; mode: string | null; source: string | null }) => isReservedDomain(m.to) || m.mode === "sandbox" || m.source === "test";
     base.failedSends24h = bad.filter((m) => m.status === "failed" && !isTest(m)).length;
     base.blockedSends24h = bad.filter((m) => m.status === "blocked" && !isTest(m)).length;
     base.testIssues24h = bad.filter(isTest).length;

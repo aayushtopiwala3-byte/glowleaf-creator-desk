@@ -34,7 +34,7 @@ export default async function Creators({ searchParams }: { searchParams: Promise
       </form>
       {list.length === 0 ? (
         <Empty action={<Link className="btn btn-primary" href="/campaigns/new">Start a campaign</Link>}>
-          {q ? "Nobody matches that search." : includePractice ? "No creators yet." : "No creators from live campaigns yet. Your creator memory builds up as you run campaigns (practice creators are hidden — use the toggle above)."}
+          {q ? "Nobody matches that search." : "Creators appear here after your first campaign."}
         </Empty>
       ) : (
         <div className="card overflow-x-auto p-0">

@@ -25,6 +25,8 @@ export interface CreateRunInput {
   mode: "live" | "sandbox";
   demo?: boolean;
   now?: Date;
+  /** V4 §1: "test" for automated suites (never shown in founder views). */
+  source?: "user" | "test";
 }
 
 export interface CreateRunResult {
@@ -57,6 +59,7 @@ export async function createRun(db: DB, input: CreateRunInput): Promise<CreateRu
         brandId: brand.id,
         mode: effectiveMode,
         isDemo: !!input.demo,
+        source: input.source ?? "user",
         fileName: input.fileName,
         fileSha256: fileSha,
         status: "REJECTED",
@@ -125,7 +128,8 @@ export async function createRun(db: DB, input: CreateRunInput): Promise<CreateRu
         message: `Daily email limit would be exceeded: ${used} of ${limit} used in the last 24 hours; this file needs ${needed}.`,
         fix: "Upload again once older sends fall out of the 24-hour window, split the roster, or raise EMAIL_DAILY_LIMIT if your email provider allows more.",
       };
-      await db.insert(runs).values({ id: runId, shortId: sid, brandId: brand.id, mode: effectiveMode, isDemo: !!input.demo, fileName: input.fileName, fileSha256: fileSha, status: "REJECTED", uploadedAt: now, deadlineAt: null, settingsSnapshot: snapshot, errors: [err], warnings: result.warnings, managerNotified: [] });
+      await db.insert(runs).values({ id: runId, shortId: sid, brandId: brand.id, mode: effectiveMode, isDemo: !!input.demo,
+        source: input.source ?? "user", fileName: input.fileName, fileSha256: fileSha, status: "REJECTED", uploadedAt: now, deadlineAt: null, settingsSnapshot: snapshot, errors: [err], warnings: result.warnings, managerNotified: [] });
       return {
         httpStatus: 422,
         runId,
@@ -146,6 +150,7 @@ export async function createRun(db: DB, input: CreateRunInput): Promise<CreateRu
       brandId: brand.id,
       mode: effectiveMode,
       isDemo: !!input.demo,
+        source: input.source ?? "user",
       fileName: input.fileName,
       fileSha256: fileSha,
       status: "ACTIVE",

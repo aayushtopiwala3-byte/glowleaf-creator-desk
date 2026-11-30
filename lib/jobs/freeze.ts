@@ -2,9 +2,10 @@
 // (or the runs named in `keep`). Also removes global suppression rows created by sandbox runs.
 // Audit and cost logs (system_events, ai_calls, ai_cache), settings and the brand profile are kept.
 
-import { and, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, ne, notInArray, sql } from "drizzle-orm";
+import { newId } from "../ids";
 import type { DB } from "../db/client";
-import { decisions, escalations, invitations, messages, readingFeedback, replyReadings, runCreators, runSuppression, runs, scheduledReplies, summaries, suppression } from "../db/schema";
+import { aiCache, aiCalls, creatorNotes, creators, decisions, escalationResolutions, escalations, invitations, postDeal, systemEvents, messages, readingFeedback, replyReadings, runCreators, runSuppression, runs, scheduledReplies, summaries, suppression } from "../db/schema";
 
 export interface FreezePlan {
   keep: { id: string; fileName: string; mode: string; status: string; uploadedAt: Date; why: string }[];
@@ -22,7 +23,7 @@ export async function planFreeze(db: DB, keepIds?: string[]): Promise<FreezePlan
     const demo = (await db.select().from(runs).where(eq(runs.isDemo, true)).orderBy(desc(runs.uploadedAt)).limit(1))[0];
     if (demo) keep.push({ id: demo.id, fileName: demo.fileName, mode: demo.mode, status: demo.status, uploadedAt: demo.uploadedAt, why: "newest demo run" });
     const live =
-      (await db.select().from(runs).where(and(eq(runs.mode, "live"), ne(runs.status, "REJECTED"))).orderBy(desc(runs.uploadedAt)).limit(1))[0] ??
+      (await db.select().from(runs).where(and(eq(runs.mode, "live"), eq(runs.source, "user"), ne(runs.status, "REJECTED"))).orderBy(desc(runs.uploadedAt)).limit(1))[0] ??
       (await db.select().from(runs).where(eq(runs.mode, "live")).orderBy(desc(runs.uploadedAt)).limit(1))[0];
     if (live) keep.push({ id: live.id, fileName: live.fileName, mode: live.mode, status: live.status, uploadedAt: live.uploadedAt, why: "newest live run" });
   }
@@ -83,4 +84,62 @@ export function describePlan(p: FreezePlan): string {
     `Removing ${p.sandboxSuppressions.length} global suppression row(s) created by sandbox runs${p.sandboxSuppressions.length ? `: ${p.sandboxSuppressions.map((s) => s.email).join(", ")}` : ""}`,
   ];
   return lines.join("\n");
+}
+
+// ---- V4 §1.4 Full wipe ("start fresh") ----------------------------------------------------------------
+// Deletes every campaign (live, practice, automated test, rejected) and everything hanging off it, every
+// suppression row, the AI cache and cost log, the creator memory, and system events older than `now`.
+// Keeps the brand profile and settings (switches, timers, admin-only flags). Same code path for
+// `scripts/freeze.ts --all` and the admin-only "Start fresh" button.
+
+
+const WIPE_TABLES = [
+  ["runs", runs],
+  ["invitations", invitations],
+  ["run creators", runCreators],
+  ["creators", creators],
+  ["messages", messages],
+  ["readings", replyReadings],
+  ["reading feedback", readingFeedback],
+  ["decisions", decisions],
+  ["escalations", escalations],
+  ["resolutions", escalationResolutions],
+  ["post-deal records", postDeal],
+  ["creator notes", creatorNotes],
+  ["summaries", summaries],
+  ["scheduled replies", scheduledReplies],
+  ["suppressions", suppression],
+  ["run-scoped opt-outs", runSuppression],
+  ["AI cache entries", aiCache],
+  ["AI call log", aiCalls],
+] as const;
+
+export interface WipePlan {
+  at: Date;
+  counts: Record<string, number>;
+  total: number;
+}
+
+export async function planWipe(db: DB, now = new Date()): Promise<WipePlan> {
+  const counts: Record<string, number> = {};
+  for (const [name, t] of WIPE_TABLES) counts[name] = Number((await db.select({ n: sql<number>`count(*)` }).from(t))[0]?.n ?? 0);
+  counts["system events"] = Number((await db.select({ n: sql<number>`count(*)` }).from(systemEvents).where(lt(systemEvents.createdAt, now)))[0]?.n ?? 0);
+  return { at: now, counts, total: Object.values(counts).reduce((a, b) => a + b, 0) };
+}
+
+export async function applyWipe(db: DB, plan: WipePlan): Promise<WipePlan["counts"]> {
+  await db.transaction(async (tx) => {
+    for (const [, t] of WIPE_TABLES) await tx.delete(t);
+    await tx.delete(systemEvents).where(lt(systemEvents.createdAt, plan.at));
+  });
+  await db.insert(systemEvents).values({ id: newId(), kind: "wipe", ok: true, detail: { counts: plan.counts }, createdAt: new Date() });
+  return plan.counts;
+}
+
+export function describeWipe(p: WipePlan): string {
+  return [
+    `Full wipe — everything except the brand profile and settings (as of ${p.at.toISOString()}):`,
+    ...Object.entries(p.counts).map(([k, v]) => `  ${String(v).padStart(6)}  ${k}`),
+    `  ${String(p.total).padStart(6)}  rows in total`,
+  ].join("\n");
 }

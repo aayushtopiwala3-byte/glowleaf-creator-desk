@@ -25,7 +25,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   const filter = FILTERS.some((f) => f.key === sp.filter) ? sp.filter! : "all";
   const includePractice = sp.practice === "1";
   const db = await getDb();
-  const rs = await db.select().from(runs).where(includePractice ? undefined : eq(runs.mode, "live")).orderBy(desc(runs.uploadedAt)).limit(300);
+  const rs = await db.select().from(runs).where(includePractice ? eq(runs.source, "user") : and(eq(runs.source, "user"), eq(runs.mode, "live"))).orderBy(desc(runs.uploadedAt)).limit(300);
   const runById = new Map(rs.map((r) => [r.id, r]));
   const runIds = rs.map((r) => r.id);
   const msgs = runIds.length
@@ -90,7 +90,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
       </nav>
       {convos.length === 0 ? (
         <Empty art={<EnvelopeArt className="h-14 w-20" />}>
-          {filter === "needs" ? "Nothing needs you right now." : filter === "unread" ? "No unread replies — you're all caught up." : filter === "failed" ? "No failed emails. Everything went out." : "No conversations yet. They appear here as soon as a campaign sends its invites."}
+          {filter === "needs" ? "Nothing needs you right now." : filter === "unread" ? "No unread replies — you're all caught up." : filter === "failed" ? "No failed emails. Everything went out." : "Conversations with creators will show up here."}
         </Empty>
       ) : (
         <ul className="card divide-y divide-line p-0" data-testid="conversations">

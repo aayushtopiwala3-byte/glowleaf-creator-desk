@@ -1,3 +1,5 @@
+import { commitSha } from "@/lib/env";
+import { safeModelId } from "@/lib/ai/model";
 import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { messages, runs } from "@/lib/db/schema";
@@ -22,6 +24,7 @@ export default async function HealthPage() {
   const db = await getDb();
   await maybeTick(db);
   const h = await getHealth(db);
+  const bySource = await db.select({ source: runs.source, mode: runs.mode, n: sql<number>`count(*)` }).from(runs).groupBy(runs.source, runs.mode);
   const perRun = await db.select({ id: runs.id, file: runs.fileName, cost: runs.aiCostUsd, hit: runs.aiCeilingHit }).from(runs).where(sql`${runs.aiCostUsd} > 0`).orderBy(desc(runs.uploadedAt)).limit(10);
   const unmatched = await db.select().from(messages).where(eq(messages.status, "unmatched")).orderBy(desc(messages.createdAt)).limit(10);
   const now = Date.now();
@@ -102,6 +105,20 @@ export default async function HealthPage() {
           )}
         </Card>
       </div>
+      <Card title="Campaigns by source" subtitle="Runs created by the automated suites (contract tests, harness) carry the header X-Creator-Desk-Source: test and are labelled Automated test. They never appear on the founder pages.">
+        <ul className="text-sm" data-testid="runs-by-source">
+          {bySource.length === 0 && <li className="text-stone-600">No campaigns yet.</li>}
+          {bySource.map((r) => (
+            <li key={`${r.source}-${r.mode}`}>
+              {r.source === "test" ? "Automated test" : "Made by a person"} · {r.mode === "sandbox" ? "practice" : "live"}: <b>{Number(r.n)}</b>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs text-stone-500">
+          Model <code className="mono">{safeModelId()}</code> · Build <code className="mono">{commitSha().slice(0, 7)}</code>
+        </p>
+      </Card>
+
       <Card title="Recent failures (24 h)">
         {h.recentErrors.length === 0 ? (
           <p className="text-sm text-stone-600">No failures recorded.</p>
@@ -110,7 +127,7 @@ export default async function HealthPage() {
             {h.recentErrors.map((e, i) => (
               <li key={i} className={e.test ? "text-stone-400" : "text-red-800"}>
                 {formatIst(e.at)} · <b>{e.kind}</b>
-                {e.test ? " (test)" : ""} · <code className="mono">{JSON.stringify(e.detail).slice(0, 300)}</code>
+                {e.test ? " (Automated test / test address)" : ""} · <code className="mono">{JSON.stringify(e.detail).slice(0, 300)}</code>
               </li>
             ))}
           </ul>

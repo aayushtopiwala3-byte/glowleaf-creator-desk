@@ -73,11 +73,11 @@ export function demoRoster(managerEmail: string, tag = "x"): Buffer {
   });
 }
 
-export async function createDemoRun(db: DB, opts: { summaryEmail?: string | null } = {}) {
+export async function createDemoRun(db: DB, opts: { summaryEmail?: string | null; source?: "user" | "test" } = {}) {
   const copy = opts.summaryEmail?.trim().toLowerCase() || null;
   const summaryCopyTo = copy && isValidEmail(copy) ? copy : null;
   const tag = Math.random().toString(36).slice(2, 8);
-  const res = await createRun(db, { buffer: demoRoster("demo-manager@example.com", tag), fileName: "demo_campaign.xlsx", mode: "sandbox", demo: true });
+  const res = await createRun(db, { buffer: demoRoster("demo-manager@example.com", tag), fileName: "demo_campaign.xlsx", mode: "sandbox", demo: true, source: opts.source });
   if (summaryCopyTo) await db.update(runs).set({ summaryCopyTo }).where(eq(runs.id, res.runId));
   const now = new Date();
   for (const p of DEMO_PERSONAS) {

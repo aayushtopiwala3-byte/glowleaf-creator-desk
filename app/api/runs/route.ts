@@ -5,7 +5,7 @@ import { desc } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { runs } from "@/lib/db/schema";
 import { createRun } from "@/lib/jobs/createRun";
-import { guarded, json } from "@/lib/http";
+import { guarded, json, requestSource } from "@/lib/http";
 import { MAX_FILE_BYTES } from "@/lib/roster/types";
 import { countsForRun } from "@/lib/counts";
 import { clientIp } from "@/lib/admin";
@@ -79,7 +79,7 @@ export const POST = guarded(async (req: Request) => {
   }
 
   const db = await getDb();
-  const res = await createRun(db, { buffer, fileName, mode });
+  const res = await createRun(db, { buffer, fileName, mode, source: requestSource(req) });
   const b = res.body as Record<string, unknown>;
   const counts = res.httpStatus === 201 ? await countsForRun(db, res.runId) : null;
   const invs = (b.invitations as { creatorEmail: string; status: string }[] | undefined) ?? [];

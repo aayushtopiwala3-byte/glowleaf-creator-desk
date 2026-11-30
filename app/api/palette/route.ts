@@ -1,7 +1,7 @@
 // V3 §6.7 Command palette data: recent campaigns and creators (names only). Read-only.
 
 import { NextResponse } from "next/server";
-import { desc, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { invitations, runs } from "@/lib/db/schema";
 import { campaignName, istWhen } from "@/lib/ui/copy";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const db = await getDb();
-  const rs = await db.select({ id: runs.id, name: runs.displayName, mode: runs.mode, at: runs.uploadedAt }).from(runs).where(ne(runs.status, "REJECTED")).orderBy(desc(runs.uploadedAt)).limit(60);
+  const rs = await db.select({ id: runs.id, name: runs.displayName, mode: runs.mode, at: runs.uploadedAt }).from(runs).where(and(eq(runs.source, "user"), ne(runs.status, "REJECTED"))).orderBy(desc(runs.uploadedAt)).limit(60);
   const invs = rs.length ? await db.select({ runId: invitations.runId, name: invitations.creatorName, email: invitations.creatorEmail, campaign: invitations.campaign }).from(invitations).where(inArray(invitations.runId, rs.map((r) => r.id))) : [];
   const campaignsByRun = new Map<string, string[]>();
   for (const i of invs) campaignsByRun.set(i.runId, [...(campaignsByRun.get(i.runId) ?? []), i.campaign]);

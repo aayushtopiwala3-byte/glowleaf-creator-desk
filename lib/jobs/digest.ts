@@ -48,7 +48,7 @@ export async function buildDigest(db: DB, now = new Date()): Promise<Digest> {
   const week = istWeekStart(now);
   const since = new Date(now.getTime() - 60 * 86400000);
 
-  const liveRuns = await db.select({ id: runs.id, name: runs.displayName }).from(runs).where(and(eq(runs.mode, "live"), gte(runs.uploadedAt, since))).orderBy(desc(runs.uploadedAt)).limit(200);
+  const liveRuns = await db.select({ id: runs.id, name: runs.displayName }).from(runs).where(and(eq(runs.mode, "live"), eq(runs.source, "user"), gte(runs.uploadedAt, since))).orderBy(desc(runs.uploadedAt)).limit(200);
   const runIds = liveRuns.map((r) => r.id);
   const runName = new Map(liveRuns.map((r) => [r.id, r.name ?? "Campaign"]));
   const invs = runIds.length ? await db.select().from(invitations).where(inArray(invitations.runId, runIds)) : [];

@@ -37,6 +37,8 @@ export const runs = pgTable("runs", {
   /** V3: human campaign name (most common `campaign` value) and an optional budget in ₹. */
   displayName: text("display_name"),
   budget: integer("budget"),
+  /** V4 §1: "user" (a person, or the grader) or "test" (automated suites, header X-Creator-Desk-Source: test). */
+  source: text("source").notNull().default("user"),
 });
 
 export const creators = pgTable("creators", {

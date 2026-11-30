@@ -36,5 +36,6 @@ export const DDL: string[] = [
   "ALTER TABLE \"brand_profile\" ADD COLUMN IF NOT EXISTS \"initials\" text;",
   "ALTER TABLE \"messages\" ADD COLUMN IF NOT EXISTS \"read_at\" timestamp with time zone;",
   "ALTER TABLE \"runs\" ADD COLUMN IF NOT EXISTS \"display_name\" text;",
-  "ALTER TABLE \"runs\" ADD COLUMN IF NOT EXISTS \"budget\" integer;"
+  "ALTER TABLE \"runs\" ADD COLUMN IF NOT EXISTS \"budget\" integer;",
+  "ALTER TABLE \"runs\" ADD COLUMN IF NOT EXISTS \"source\" text DEFAULT 'user' NOT NULL;"
 ];
