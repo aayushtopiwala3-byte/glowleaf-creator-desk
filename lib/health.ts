@@ -1,6 +1,6 @@
 // Health snapshot for /health, /api/health and the app-wide banners.
 
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DB } from "./db/client";
 import { aiCalls, messages, runs, systemEvents } from "./db/schema";
 import { isReservedDomain } from "./email/reserved";
@@ -9,6 +9,8 @@ import { safeModelId, safeOpenRouterModelId } from "./ai/model";
 import { isStale, lastScheduled, lastTickBySource, STALE_TICK_MIN, type LastBySource } from "./scheduler";
 
 export { STALE_TICK_MIN };
+
+export const REPLIES_WAITING_AMBER_MIN = 6;
 
 export interface Health {
   dbOk: boolean;
@@ -33,6 +35,11 @@ export interface Health {
   ceilingHitRuns: number;
   aiCeilingUsd: number;
   queuedForAi: number;
+  /** V5 A9: matched replies not yet answered (to_read / queued_for_ai / reading, or stored but never read). */
+  repliesWaiting: number;
+  oldestWaitingMin: number | null;
+  /** V5 A9: amber when the oldest waiting reply is more than this many minutes old. */
+  repliesWaitingSlow: boolean;
   envProblems: string[];
   provider: string;
   model: string;
@@ -73,6 +80,9 @@ export async function getHealth(db: DB): Promise<Health> {
     ceilingHitRuns: 0,
     aiCeilingUsd: env.AI_COST_CEILING_USD,
     queuedForAi: 0,
+    repliesWaiting: 0,
+    oldestWaitingMin: null,
+    repliesWaitingSlow: false,
     envProblems: envProblems(),
     provider: env.EMAIL_PROVIDER,
     model: safeModelId(),
@@ -115,6 +125,14 @@ export async function getHealth(db: DB): Promise<Health> {
     base.blockedSends24h = bad.filter((m) => m.status === "blocked" && !isTest(m)).length;
     base.testIssues24h = bad.filter(isTest).length;
     base.queuedForAi = await cnt(eq(messages.status, "queued_for_ai"));
+    const waiting = await db
+      .select({ n: sql<number>`count(*)`, oldest: sql<Date | string | null>`min(${messages.createdAt})` })
+      .from(messages)
+      .where(and(eq(messages.direction, "in"), isNotNull(messages.invitationId), inArray(messages.status, ["to_read", "queued_for_ai", "reading", "received"])));
+    base.repliesWaiting = Number(waiting[0]?.n ?? 0);
+    const oldest = waiting[0]?.oldest ? new Date(waiting[0].oldest) : null;
+    base.oldestWaitingMin = oldest ? Math.max(0, Math.round((now.getTime() - oldest.getTime()) / 60000)) : null;
+    base.repliesWaitingSlow = (base.oldestWaitingMin ?? 0) > REPLIES_WAITING_AMBER_MIN;
     const calls = await db.select().from(aiCalls).where(gte(aiCalls.createdAt, monthStart));
     for (const c of calls) {
       if (c.valid && !c.cached) base.aiByProvider[c.provider] = (base.aiByProvider[c.provider] ?? 0) + 1;

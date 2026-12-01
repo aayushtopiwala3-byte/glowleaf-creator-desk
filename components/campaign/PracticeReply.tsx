@@ -5,7 +5,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { quickReplies, REPLY_AS } from "@/lib/copy";
+import { quickReplies, READING_THEIR_REPLY, REPLY_AS } from "@/lib/copy";
+
+const WAITING = ["received", "to_read", "queued_for_ai", "reading"];
 
 export function PracticeReply({ runId, inviteId, firstName, standardFee, maxFee }: { runId: string; inviteId: string; firstName: string; standardFee: number; maxFee: number }) {
   const chips = quickReplies({ standardFee, maxFee });
@@ -19,11 +21,22 @@ export function PracticeReply({ runId, inviteId, firstName, standardFee, maxFee 
     setMsg(null);
     try {
       const r = await fetch(`/api/sandbox/runs/${runId}/replies`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ inviteId, body, ...(extra ?? {}) }) });
-      const j = (await r.json()) as { error?: string };
+      const j = (await r.json()) as { error?: string; result?: string; messageId?: string };
       if (!r.ok) throw new Error(j.error ?? `Something went wrong (${r.status}).`);
-      setMsg(`Sent as ${firstName}. Watch what happens above.`);
       setBody("");
       setExtra(null);
+      if (r.status === 202 && j.messageId) {
+        // V5 A8: the read didn't finish in time; it is queued and the next tick answers it.
+        setMsg(READING_THEIR_REPLY);
+        router.refresh();
+        const until = Date.now() + 6 * 60000;
+        while (Date.now() < until) {
+          await new Promise((res) => setTimeout(res, 5000));
+          const s = (await (await fetch(`/api/sandbox/runs/${runId}/replies?messageId=${encodeURIComponent(j.messageId)}`, { cache: "no-store" })).json().catch(() => ({}))) as { status?: string };
+          if (s.status && !WAITING.includes(s.status)) break;
+        }
+      }
+      setMsg(`Sent as ${firstName}. Watch what happens above.`);
       router.refresh();
     } catch (e) {
       setMsg((e as Error).message);
@@ -55,7 +68,7 @@ export function PracticeReply({ runId, inviteId, firstName, standardFee, maxFee 
       </label>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button className="btn btn-primary py-1.5" disabled={busy || !body.trim()} onClick={send} data-testid="practice-reply-send">
-          {busy ? "Sending…" : `Send as ${firstName}`}
+          {busy ? READING_THEIR_REPLY : `Send as ${firstName}`}
         </button>
         <span className="text-xs text-ink-soft">Practice only — nothing is emailed.</span>
       </div>

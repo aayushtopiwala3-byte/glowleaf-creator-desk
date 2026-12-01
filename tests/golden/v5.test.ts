@@ -1,0 +1,249 @@
+// V5 Part A: every stored reply gets exactly one answer — store first, read later, one claim, one decision,
+// stuck replies recovered, slow AI never leaves a reply unanswered.
+
+import { describe, expect, it } from "vitest";
+import { and, eq, inArray, ne } from "drizzle-orm";
+import { createMemoryDb, type DB } from "@/lib/db/client";
+import { decisions, invitations, messages, replyReadings } from "@/lib/db/schema";
+import { createRun } from "@/lib/jobs/createRun";
+import { ingestInbound, processReply, readMessage, setAiTimeoutFor, setModelCallerFor, SLOW_AI_NOTE } from "@/lib/jobs/inbound";
+import { ingestPolled, runTick } from "@/lib/jobs/tick";
+import { getHealth } from "@/lib/health";
+import { newId } from "@/lib/ids";
+import { book } from "@/lib/evals/files";
+import type { ModelCaller } from "@/lib/ai/gemini";
+import type { Reading } from "@/lib/reply/types";
+import type { InboundEmail } from "@/lib/email/transport";
+
+const reading = (over: Partial<Reading>): Reading => ({
+  intent: "unclear",
+  accepts_current_offer: false,
+  fee_amounts: [],
+  extra_requests: [],
+  opt_out_quote: null,
+  is_auto_reply: false,
+  pressure: [],
+  language: "en",
+  summary_for_manager: "test reading",
+  confidence: 0.9,
+  ...over,
+});
+
+/** A fake model: reads by the start of the reply, optionally slow or hanging. Counts calls. */
+function fakeModel(opts: { delayMs?: number; hang?: boolean } = {}) {
+  const state = { calls: 0 };
+  const caller: ModelCaller = async (call) => {
+    state.calls++;
+    if (opts.hang) await new Promise(() => undefined);
+    if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
+    const text = (/<reply>\n([\s\S]*?)\n<\/reply>/.exec(call.prompt)?.[1] ?? "").trim();
+    let r: Reading;
+    if (text.startsWith("Yes")) r = reading({ intent: "accept", accepts_current_offer: true });
+    else if (text.startsWith("Need 15k")) r = reading({ intent: "counter", fee_amounts: [{ value: 15000, quote: "15k", firm: true }], pressure: ["audience_size"] });
+    else r = reading({});
+    return { text: JSON.stringify(r), tokensIn: 10, tokensOut: 10, model: "fake" };
+  };
+  return { caller, state };
+}
+
+const C_HEAD = ["creator_id", "name", "email", "niche", "standard_fee", "max_fee"];
+const I_HEAD = ["invite_id", "creator_id", "campaign", "deliverables", "post_deadline", "manager_email"];
+
+async function setup(n: number, model: ModelCaller, timeoutMs?: number): Promise<{ db: DB; runId: string }> {
+  const db = await createMemoryDb();
+  setModelCallerFor(db, model);
+  if (timeoutMs) setAiTimeoutFor(db, timeoutMs);
+  const creators = Array.from({ length: n }, (_, i) => [`C00${i + 1}`, `Creator ${i + 1}`, `creator${i + 1}@example.com`, "Skincare", 10000, 14000]);
+  const invites = Array.from({ length: n }, (_, i) => [`INV-50${i + 1}`, `C00${i + 1}`, "Glow Serum Launch", "1 Reel and 2 Stories", "2026-12-20", "manager@example.com"]);
+  const buf = book({ Creators: [C_HEAD, ...creators], Invitations: [I_HEAD, ...invites] });
+  const res = await createRun(db, { buffer: new Uint8Array(buf), fileName: "v5.xlsx", mode: "live" });
+  return { db, runId: res.runId };
+}
+
+async function inv(db: DB, runId: string, inviteId: string) {
+  return (await db.select().from(invitations).where(and(eq(invitations.runId, runId), eq(invitations.inviteId, inviteId))))[0];
+}
+
+function email(i: { inviteId: string; creatorEmail: string; replyToken: string; campaign: string }, text: string, uid = 1): InboundEmail & { uid: number } {
+  return {
+    uid,
+    providerMessageId: `gmail:<${newId()}@example.com>`,
+    from: i.creatorEmail,
+    to: [`${i.replyToken}@inbound.invalid`],
+    subject: `Re: [${i.inviteId}] Collaboration invite: ${i.campaign}`,
+    text,
+    html: null,
+    headers: {},
+    messageId: null,
+    inReplyTo: null,
+    references: [],
+    receivedAt: new Date(),
+  };
+}
+
+/** Creator emails after the invite (our answers). */
+async function answers(db: DB, invitationId: string) {
+  return db.select().from(messages).where(and(eq(messages.invitationId, invitationId), eq(messages.direction, "out"), ne(messages.kind, "invite"), ne(messages.kind, "escalation")));
+}
+
+async function decisionsFor(db: DB, messageId: string) {
+  return db.select().from(decisions).where(eq(decisions.messageId, messageId));
+}
+
+describe("V5 A: every stored reply gets exactly one answer", () => {
+  it("A5/A4: a hanging AI times out, the reply is queued, retried next tick, and after 3 attempts the rules reader answers — once", async () => {
+    const m = fakeModel({ hang: true });
+    const { db, runId } = await setup(1, m.caller, 150);
+    const i = await inv(db, runId, "INV-501");
+    const r = await ingestInbound(db, email(i, "Yes, happy to do it!"), { defer: true });
+    expect(r.status).toBe("to_read");
+    const status = async () => (await db.select().from(messages).where(eq(messages.id, r.messageId!)))[0];
+
+    await runTick(db, { source: "test", readAiBudgetMs: 3000 });
+    expect((await status()).status).toBe("queued_for_ai");
+    expect((await status()).readAttempts).toBe(1);
+    await runTick(db, { source: "test", readAiBudgetMs: 3000 });
+    expect((await status()).status).toBe("queued_for_ai");
+    expect(await answers(db, i.id)).toHaveLength(0);
+    await runTick(db, { source: "test", readAiBudgetMs: 3000 });
+    expect((await status()).status).toBe("processed");
+    expect(m.state.calls).toBe(3);
+
+    const rd = (await db.select().from(replyReadings).where(eq(replyReadings.messageId, r.messageId!)))[0];
+    expect(rd.reader).toBe("rules_fallback");
+    expect((rd.rawOutput as { note: string }).note).toBe(SLOW_AI_NOTE);
+    const out = await answers(db, i.id);
+    expect(out).toHaveLength(1);
+    expect(out[0].kind).toBe("confirmation");
+    expect((await inv(db, runId, "INV-501")).state).toBe("CONFIRMED");
+
+    await runTick(db, { source: "test", readAiBudgetMs: 3000 });
+    expect(await answers(db, i.id)).toHaveLength(1);
+    expect(await decisionsFor(db, r.messageId!)).toHaveLength(1);
+  });
+
+  it("A3: two processReply calls on the same message at once → 1 decision row, 1 outbound email", async () => {
+    const m = fakeModel({ delayMs: 20 });
+    const { db, runId } = await setup(1, m.caller);
+    const i = await inv(db, runId, "INV-501");
+    const r = await ingestInbound(db, email(i, "Yes, happy to do it!"), { defer: true });
+    const both = await Promise.all([processReply(db, r.messageId!), processReply(db, r.messageId!)]);
+    expect(both.every((s) => s === "processed")).toBe(true);
+    expect(await decisionsFor(db, r.messageId!)).toHaveLength(1);
+    expect(await answers(db, i.id)).toHaveLength(1);
+    expect(await db.select().from(replyReadings).where(eq(replyReadings.messageId, r.messageId!))).toHaveLength(1);
+  });
+
+  it("A3: the database itself refuses a second decision for the same inbound message", async () => {
+    const { db, runId } = await setup(1, fakeModel().caller);
+    const i = await inv(db, runId, "INV-501");
+    const row = { runId, invitationId: i.id, ruleId: "R-06", fromState: "INVITED", toState: "CONFIRMED", explanation: "x", actor: "system", messageId: "msg-1", createdAt: new Date() };
+    await db.insert(decisions).values({ id: newId(), ...row });
+    await expect(db.insert(decisions).values({ id: newId(), ...row })).rejects.toThrow();
+    // Timer and manager decisions (no message) are unaffected.
+    await db.insert(decisions).values({ id: newId(), ...row, messageId: null });
+    await db.insert(decisions).values({ id: newId(), ...row, messageId: null });
+  });
+
+  it("A4: a reply stuck in 'reading' for 4 minutes is recovered and answered once; a 3-hour-old stuck reply is skipped with no email", async () => {
+    const { db, runId } = await setup(3, fakeModel().caller);
+    const a = await inv(db, runId, "INV-501");
+    const b = await inv(db, runId, "INV-502");
+    const c = await inv(db, runId, "INV-503");
+    const ra = await ingestInbound(db, email(a, "Yes, happy to do it!"), { defer: true });
+    const rb = await ingestInbound(db, email(b, "Yes, happy to do it!!"), { defer: true });
+    const rc = await ingestInbound(db, email(c, "Yes, happy to do it!!!"), { defer: true });
+    // a: a worker claimed it 4 minutes ago and died mid-call.
+    await db.update(messages).set({ status: "reading", readingStartedAt: new Date(Date.now() - 4 * 60000), readAttempts: 1 }).where(eq(messages.id, ra.messageId!));
+    // b: the V4 bug — stored as `received` and never read, 3 hours ago.
+    await db.update(messages).set({ status: "received", createdAt: new Date(Date.now() - 3 * 3600000) }).where(eq(messages.id, rb.messageId!));
+    // c: stored as `received` 10 minutes ago (inside the rescue window).
+    await db.update(messages).set({ status: "received", createdAt: new Date(Date.now() - 10 * 60000) }).where(eq(messages.id, rc.messageId!));
+
+    const before = await getHealth(db);
+    expect(before.repliesWaiting).toBe(3);
+    expect(before.repliesWaitingSlow).toBe(true);
+
+    const t = await runTick(db, { source: "test" });
+    expect(t.recovered).toBe(2);
+    expect(t.skippedStale).toBe(1);
+    const st = async (id: string) => (await db.select().from(messages).where(eq(messages.id, id)))[0].status;
+    expect(await st(ra.messageId!)).toBe("processed");
+    expect(await st(rc.messageId!)).toBe("processed");
+    expect(await st(rb.messageId!)).toBe("skipped_stale");
+    expect(await answers(db, a.id)).toHaveLength(1);
+    expect(await answers(db, c.id)).toHaveLength(1);
+    expect(await answers(db, b.id)).toHaveLength(0);
+    expect((await inv(db, runId, "INV-502")).state).toBe("INVITED");
+
+    await runTick(db, { source: "test" });
+    expect(await answers(db, a.id)).toHaveLength(1);
+    expect(await decisionsFor(db, ra.messageId!)).toHaveLength(1);
+    expect((await getHealth(db)).repliesWaiting).toBe(0);
+  });
+
+  it("A1/A2: a poll of 5 matched emails with slow AI: no AI in the poll, all 5 marked seen, all answered within 3 ticks, no duplicates", async () => {
+    const m = fakeModel({ delayMs: 300 });
+    const { db, runId } = await setup(5, m.caller, 1000);
+    const rows = await Promise.all([1, 2, 3, 4, 5].map((k) => inv(db, runId, `INV-50${k}`)));
+    const seen: number[] = [];
+    const n = await ingestPolled(
+      db,
+      rows.map((r, k) => email(r, `Yes, happy to do it! #${k + 1}`, 100 + k)),
+      async (uids) => void seen.push(...uids),
+    );
+    expect(n).toBe(5);
+    expect(m.state.calls).toBe(0); // the poll never calls the AI
+    expect(seen).toEqual([100, 101, 102, 103, 104]);
+    const waiting = await db.select().from(messages).where(and(eq(messages.direction, "in"), eq(messages.status, "to_read")));
+    expect(waiting).toHaveLength(5);
+
+    let ticks = 0;
+    for (; ticks < 3; ticks++) {
+      const t = await runTick(db, { source: "test", readBudgetMs: 650 });
+      expect(t.read).toBeLessThan(5); // the time budget leaves some for the next tick
+      const left = await db.select().from(messages).where(and(eq(messages.direction, "in"), inArray(messages.status, ["to_read", "queued_for_ai", "reading"])));
+      if (left.length === 0) break;
+    }
+    expect(ticks).toBeLessThan(3);
+    for (const r of rows) {
+      const out = await answers(db, r.id);
+      expect(out).toHaveLength(1);
+      expect(out[0].kind).toBe("confirmation");
+    }
+    expect(m.state.calls).toBe(5);
+  });
+
+  it("A3: 'Need 15k' raced by two workers → COUNTERED, exactly one counter email, no polite no", async () => {
+    const m = fakeModel({ delayMs: 30 });
+    const { db, runId } = await setup(2, m.caller);
+    const a = await inv(db, runId, "INV-501");
+    const ra = await ingestInbound(db, email(a, "Need 15k for this, I have 300k followers."), { defer: true });
+    await Promise.all([runTick(db, { source: "cron-job.org" }), runTick(db, { source: "qstash" }), readMessage(db, ra.messageId!)]);
+    expect((await inv(db, runId, "INV-501")).state).toBe("COUNTERED");
+    let out = await answers(db, a.id);
+    expect(out.map((o) => o.kind)).toEqual(["counter"]);
+
+    // Same race, bypassing the claim: the message lock alone keeps it to one decision.
+    const b = await inv(db, runId, "INV-502");
+    const rb = await ingestInbound(db, email(b, "Need 15k for this, I have 300k followers. "), { defer: true });
+    await Promise.all([processReply(db, rb.messageId!), processReply(db, rb.messageId!)]);
+    expect((await inv(db, runId, "INV-502")).state).toBe("COUNTERED");
+    out = await answers(db, b.id);
+    expect(out.map((o) => o.kind)).toEqual(["counter"]);
+    expect(out.some((o) => o.kind === "polite_no")).toBe(false);
+    expect(out[0].bodyText).toContain("14,000");
+    expect(out[0].bodyText).not.toContain("15,000");
+  });
+
+  it("A8: a read that runs out of time comes back as queued (the sandbox route then answers 202), and the next tick finishes it", async () => {
+    const m = fakeModel({ delayMs: 400 });
+    const { db, runId } = await setup(1, m.caller, 1000);
+    const i = await inv(db, runId, "INV-501");
+    const r = await ingestInbound(db, email(i, "Yes, happy to do it!"), { invitationId: i.id, deadline: Date.now() + 200 });
+    expect(r.status).toBe("queued_for_ai");
+    await runTick(db, { source: "test" });
+    expect((await db.select().from(messages).where(eq(messages.id, r.messageId!)))[0].status).toBe("processed");
+    expect(await answers(db, i.id)).toHaveLength(1);
+  });
+});

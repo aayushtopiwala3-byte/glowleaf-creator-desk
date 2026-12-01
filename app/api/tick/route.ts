@@ -11,7 +11,8 @@ import { detectTickSource, recordTickReceipt } from "@/lib/scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// V5 A7 (D67): 300 s is the Vercel maximum on Hobby with Fluid compute (the code never relies on it).
+export const maxDuration = 300;
 
 const TICK_THROTTLE_MS = 30000;
 

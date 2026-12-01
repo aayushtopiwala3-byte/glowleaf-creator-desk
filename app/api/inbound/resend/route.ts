@@ -35,7 +35,7 @@ export const POST = guarded(async (req: Request) => {
       await db.insert(systemEvents).values({ id: newId(), kind: "webhook", ok: false, detail: { type: event.type, emailId, error: (e as Error).message }, createdAt: new Date() });
       return json({ error: "could not fetch the received email; Resend will retry" }, 502);
     }
-    const res = await ingestInbound(db, email);
+    const res = await ingestInbound(db, email, { defer: true }); // V5 A1: store first; the tick reads it
     await db.insert(systemEvents).values({ id: newId(), kind: "webhook", ok: true, detail: { type: event.type, emailId, result: res.status }, createdAt: new Date() });
     return json({ ok: true, result: res.status });
   }

@@ -9,7 +9,8 @@ import { aiCache, aiCalls } from "@/lib/db/schema";
 import { guarded, json } from "@/lib/http";
 import { CASES, EVAL_ALSO_OK, EVAL_STATE, RECORDED } from "@/lib/evals/cases";
 import { readReplyWithAi } from "@/lib/reply/aiReader";
-import { modelCallers } from "@/lib/ai/providers";
+import { modelCallers, type ProviderCaller } from "@/lib/ai/providers";
+import { makeGeminiCaller } from "@/lib/ai/gemini";
 import { toEngineReply, verifyReading } from "@/lib/reply/checker";
 import { readSignals } from "@/lib/reply/rulesReader";
 import { decide } from "@/lib/engine/decide";
@@ -38,8 +39,17 @@ function outcome(reading: Reading, reply: string, ctx: ReplyContext, state: Invi
 
 export const GET = guarded(async (req: Request) => {
   // ?provider=openrouter runs the set through the fallback alone, to prove it works without waiting for Gemini to fail.
-  const only = new URL(req.url).searchParams.get("provider");
-  const callers = modelCallers().filter((c) => !only || c.provider === only);
+  const q = new URL(req.url).searchParams;
+  const only = q.get("provider");
+  // V5 A6: ?fresh=1 skips the AI cache and writes nothing (no cache rows, no call log) so latency can be
+  // measured; ?thinking=minimal|low picks the Gemini thinking level; ?offset=&limit= take a slice of the set.
+  const fresh = q.get("fresh") === "1";
+  const thinking = q.get("thinking");
+  const offset = Math.max(0, Number(q.get("offset") ?? 0) || 0);
+  const limit = Math.max(1, Number(q.get("limit") ?? 1000) || 1000);
+  const callers: ProviderCaller[] = modelCallers()
+    .filter((c) => !only || c.provider === only)
+    .map((c) => (c.provider === "gemini" && (thinking === "minimal" || thinking === "low") ? { ...c, call: makeGeminiCaller(thinking) } : c));
   if (!callers.length) return json({ error: "No AI provider configured (GEMINI_API_KEY / OPENROUTER_API_KEY), so the live AI eval cannot run. The rules-only reader is in use." }, 503);
   const db = await getDb();
   const started = Date.now();
@@ -49,21 +59,24 @@ export const GET = guarded(async (req: Request) => {
   let v2ok = 0;
   const providers: Record<string, number> = {};
   const rows: { caseId: string | null; reply: string; ok: Record<string, boolean>; expected: unknown; got: unknown; provider?: string; error?: string; cached?: boolean }[] = [];
-  for (const [reply, exp] of Object.entries(RECORDED)) {
+  const latencies: number[] = [];
+  for (const [reply, exp] of Object.entries(RECORDED).slice(offset, offset + limit)) {
     const st = EVAL_STATE[reply] ?? { state: "INVITED" as const, currentOffer: 10000, lastAsked: "invite" as const };
     const ctx: ReplyContext = { currentOffer: st.currentOffer, maxFee: 14000, deliverables: "1 Reel and 2 Stories", postDeadline: "2026-12-15", campaign: "Glow Serum Launch", lastAsked: st.lastAsked };
     const state: InvitationState = { inviteId: "INV-001", state: st.state, standardFee: 10000, maxFee: 14000, currentOffer: st.currentOffer, counterUsed: st.state === "COUNTERED", clarificationUsed: st.state === "CLARIFYING", reminderUsed: false, awaitingSince: new Date(0), outboundCount: 2, lastAsked: st.lastAsked, agreedFee: st.state === "CONFIRMED" ? 10000 : null };
     const caseId = caseFor(reply);
+    const t0 = Date.now();
     const res = await readReplyWithAi(reply, ctx, {
       callers,
-      cacheGet: async (h) => ((await db.select().from(aiCache).where(eq(aiCache.hash, h)))[0]?.output as Reading) ?? null,
+      cacheGet: async (h) => (fresh ? null : (((await db.select().from(aiCache).where(eq(aiCache.hash, h)))[0]?.output as Reading) ?? null)),
       cachePut: async (h, r, model) => {
-        await db.insert(aiCache).values({ hash: h, output: r, model, createdAt: new Date() }).onConflictDoNothing();
+        if (!fresh) await db.insert(aiCache).values({ hash: h, output: r, model, createdAt: new Date() }).onConflictDoNothing();
       },
       log: async (row) => {
-        await db.insert(aiCalls).values({ id: newId(), runId: null, invitationId: null, purpose: "eval", ...row, createdAt: new Date() });
+        if (!fresh) await db.insert(aiCalls).values({ id: newId(), runId: null, invitationId: null, purpose: "eval", ...row, createdAt: new Date() });
       },
     });
+    if (res.ok && !res.cached) latencies.push(Date.now() - t0);
     if (!res.ok) {
       rows.push({ caseId, reply, ok: {}, expected: null, got: null, error: res.error });
       if (caseId && V2.has(caseId)) v2n++;
@@ -100,7 +113,12 @@ export const GET = guarded(async (req: Request) => {
     });
   }
   const n = rows.filter((r) => !r.error).length;
+  const sorted = [...latencies].sort((a, b) => a - b);
+  const pct = (p: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] : null);
   return json({
+    fresh,
+    thinking: thinking ?? "default",
+    latencyMs: { n: sorted.length, p50: pct(50), p95: pct(95), max: sorted.at(-1) ?? null, all: latencies },
     model: callers.map((c) => `${c.provider}:${c.model}`).join(" → "),
     providers,
     n,

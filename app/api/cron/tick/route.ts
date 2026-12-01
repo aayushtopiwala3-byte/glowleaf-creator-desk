@@ -8,7 +8,8 @@ import { getEnv, siteUrl } from "@/lib/env";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// V5 A7 (D67): 300 s is the Vercel maximum on Hobby with Fluid compute (the code never relies on it).
+export const maxDuration = 300;
 
 async function authorised(req: Request, body: string): Promise<{ ok: boolean; via: string }> {
   const env = getEnv();

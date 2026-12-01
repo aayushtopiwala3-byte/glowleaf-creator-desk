@@ -3,7 +3,7 @@
 import { createHash } from "crypto";
 import { z } from "zod";
 import { costUsd } from "../ai/pricing";
-import { ModelError } from "../ai/gemini";
+import { AI_CALL_TIMEOUT_MS, ModelError, type ModelCall, type ModelResult } from "../ai/gemini";
 import type { ProviderCaller } from "../ai/providers";
 import { PROMPT_VERSION } from "../ai/model";
 import { ReadingSchema, type Reading, type ReplyContext } from "./types";
@@ -79,6 +79,19 @@ export interface AiDeps {
   cachePut: (hash: string, reading: Reading, model: string) => Promise<void>;
   log: (row: AiCallLog) => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
+  /** V5 A5: per-call timeout (default 20 s). */
+  timeoutMs?: number;
+  /** V5 A2/A8: absolute time (ms) after which no new model call starts; the reply is then queued. */
+  deadline?: number;
+}
+
+/** Hard timeout around any caller (the Gemini SDK also aborts its own request). */
+export function withTimeout(p: ProviderCaller, call: ModelCall, ms: number): Promise<ModelResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ModelError(`${p.provider} timed out after ${Math.round(ms / 100) / 10} s`, null, true)), ms);
+  });
+  return Promise.race([p.call({ ...call, timeoutMs: ms }), timeout]).finally(() => clearTimeout(timer));
 }
 
 export type AiReadResult =
@@ -102,9 +115,18 @@ async function tryProvider(p: ProviderCaller, cleaned: string, ctx: ReplyContext
   let tokensIn = 0;
   let tokensOut = 0;
   const started = Date.now();
+  const limit = deps.timeoutMs ?? AI_CALL_TIMEOUT_MS;
+  let calls = 0;
   for (let attempt = 0; attempt < p.attempts + 1; attempt++) {
+    const left = deps.deadline === undefined ? limit : deps.deadline - Date.now();
+    if (left < 1000) {
+      lastError = attempt === 0 ? "time budget for this read used up before the call" : `${lastError} (time budget for this read used up)`;
+      retryable = true;
+      break;
+    }
     try {
-      const res = await p.call({ system: SYSTEM_PROMPT, prompt: buildPrompt(cleaned, ctx, zodError), jsonSchema: schema });
+      calls++;
+      const res = await withTimeout(p, { system: SYSTEM_PROMPT, prompt: buildPrompt(cleaned, ctx, zodError), jsonSchema: schema }, Math.min(limit, left));
       tokensIn += res.tokensIn;
       tokensOut += res.tokensOut;
       let parsed: unknown;
@@ -133,11 +155,13 @@ async function tryProvider(p: ProviderCaller, cleaned: string, ctx: ReplyContext
       lastStatus = err.status;
       retryable = err.retryable;
       if (!err.retryable || attempt >= p.attempts - 1) break;
+      const wait = 1000 * 2 ** attempt + Math.floor(Math.random() * 250);
+      if (deps.deadline !== undefined && Date.now() + wait + 1000 > deps.deadline) break;
       retries++;
-      await sleep(1000 * 2 ** attempt + Math.floor(Math.random() * 250));
+      await sleep(wait);
     }
   }
-  await deps.log({ provider: p.provider, model: p.model, promptVersion: PROMPT_VERSION, inputHash: hash, tokensIn, tokensOut, costUsd: costUsd(p.model, tokensIn, tokensOut), latencyMs: Date.now() - started, valid: false, retries, error: lastError, cached: false });
+  if (calls) await deps.log({ provider: p.provider, model: p.model, promptVersion: PROMPT_VERSION, inputHash: hash, tokensIn, tokensOut, costUsd: costUsd(p.model, tokensIn, tokensOut), latencyMs: Date.now() - started, valid: false, retries, error: lastError, cached: false });
   return { ok: false, error: lastError, status: lastStatus, retryable };
 }
 
@@ -155,6 +179,11 @@ export async function readReplyWithAi(cleaned: string, ctx: ReplyContext, deps: 
   let anyRetryable = false;
   let lastStatus: number | null = null;
   for (const p of deps.callers) {
+    if (deps.deadline !== undefined && deps.deadline - Date.now() < 1000) {
+      errors.push(`${p.provider}: not tried (time budget for this read used up)`);
+      anyRetryable = true;
+      continue;
+    }
     const hash = cacheKey(p.model, cleaned, ctx);
     const r = await tryProvider(p, cleaned, ctx, hash, deps);
     if (r.ok) return { ok: true, reading: r.reading, cached: false, costUsd: r.cost, provider: p.provider, model: p.model };

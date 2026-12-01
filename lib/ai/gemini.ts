@@ -7,7 +7,16 @@ export interface ModelCall {
   system: string;
   prompt: string;
   jsonSchema: unknown;
+  /** V5 A5: hard per-call timeout; the caller aborts the request after this many ms. */
+  timeoutMs?: number;
 }
+
+/** V5 A5: every model call gets at most 20 s. A timeout is retryable (queued for AI, then rules). */
+export const AI_CALL_TIMEOUT_MS = 20000;
+
+/** V5 A6 (D66): thinking level for Gemini 3.x Flash. The model id never changes. */
+export type GeminiThinking = "minimal" | "low";
+export const GEMINI_THINKING: GeminiThinking = "low";
 
 export interface ModelResult {
   text: string;
@@ -31,12 +40,17 @@ export type ModelCaller = (call: ModelCall) => Promise<ModelResult>;
 let client: GoogleGenAI | null = null;
 let temperatureRejected = false;
 
-export const geminiCaller: ModelCaller = async (call) => {
+export const geminiCaller: ModelCaller = (call) => makeGeminiCaller(GEMINI_THINKING)(call);
+
+/** A Gemini caller with an explicit thinking level (the AI eval compares levels with this). */
+export const makeGeminiCaller = (thinking: GeminiThinking): ModelCaller => async (call) => {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new ModelError("GEMINI_API_KEY is not set", null, false);
   const model = resolveModel();
   client ??= new GoogleGenAI({ apiKey: key });
   const is25 = model.includes("2.5");
+  const timeoutMs = call.timeoutMs ?? AI_CALL_TIMEOUT_MS;
+  const signal = AbortSignal.timeout(timeoutMs);
   const run = async (withTemperature: boolean) =>
     client!.models.generateContent({
       model,
@@ -46,7 +60,8 @@ export const geminiCaller: ModelCaller = async (call) => {
         responseMimeType: "application/json",
         responseJsonSchema: call.jsonSchema,
         ...(withTemperature ? { temperature: 0 } : {}),
-        thinkingConfig: is25 ? { thinkingBudget: 0 } : { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: is25 ? { thinkingBudget: 0 } : { thinkingLevel: thinking === "minimal" ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW },
+        abortSignal: signal,
       },
     });
   try {
@@ -71,6 +86,7 @@ export const geminiCaller: ModelCaller = async (call) => {
     };
   } catch (e) {
     if (e instanceof ModelError) throw e;
+    if (signal.aborted) throw new ModelError(`Gemini timed out after ${Math.round(timeoutMs / 1000)} s`, null, true);
     const status = typeof (e as { status?: unknown }).status === "number" ? (e as { status: number }).status : null;
     const msg = e instanceof Error ? e.message : String(e);
     const retryable = status === null || status === 429 || status >= 500;

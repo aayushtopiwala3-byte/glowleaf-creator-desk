@@ -10,11 +10,11 @@ import { Badge, Card, Stat } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-function Row({ ok, label, children }: { ok: boolean | null; label: string; children: React.ReactNode }) {
+function Row({ ok, label, children, amber }: { ok: boolean | null; label: string; children: React.ReactNode; amber?: boolean }) {
   return (
     <tr>
       <td className="whitespace-nowrap font-medium">{label}</td>
-      <td>{ok === null ? <Badge tone="queued">n/a</Badge> : ok ? <Badge tone="CONFIRMED">ok</Badge> : <Badge tone="failed">attention</Badge>}</td>
+      <td>{ok === null ? <Badge tone="queued">n/a</Badge> : ok ? <Badge tone="CONFIRMED">ok</Badge> : amber ? <Badge tone="queued_for_ai">slow</Badge> : <Badge tone="failed">attention</Badge>}</td>
       <td className="text-sm">{children}</td>
     </tr>
   );
@@ -62,6 +62,13 @@ export default async function HealthPage() {
             <Row ok={h.failedSends24h === 0 && h.blockedSends24h === 0} label="Outbound email">
               Sent today: {h.emailsToday} / {h.emailDailyLimit} · failed (24 h): {h.failedSends24h} · guard-blocked (24 h): {h.blockedSends24h}
               {h.testIssues24h > 0 && <span className="text-stone-400"> · test traffic (reserved domains / sandbox, not counted): {h.testIssues24h}</span>}
+            </Row>
+            <Row ok={!h.repliesWaitingSlow} amber label="Replies">
+              <span data-testid="replies-waiting">
+                Replies waiting to be read: {h.repliesWaiting}
+                {h.oldestWaitingMin !== null ? ` (oldest ${h.oldestWaitingMin} min)` : ""}
+              </span>
+              {h.repliesWaitingSlow ? " · slower than usual: each tick reads up to 10, and the next tick picks up the rest" : ""}
             </Row>
             <Row ok={h.queuedForAi === 0 && h.ai.rateLimited === 0} label="AI reader">
               Primary <code className="mono">{h.model}</code> (Gemini API) · fallback <code className="mono">{h.fallbackModel}</code> (OpenRouter{h.fallbackConfigured ? "" : " — not configured: set OPENROUTER_API_KEY"}) · served this month: {Object.entries(h.aiByProvider).map(([p, n]) => `${p} ${n}`).join(", ") || "none"} · this month: {h.ai.ok} ok, {h.ai.cached} cached, {h.ai.invalid} failed ({h.ai.rateLimited} rate-limited), {h.ai.fallback} rules fallbacks · queued now: {h.queuedForAi}

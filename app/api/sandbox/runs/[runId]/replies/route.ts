@@ -1,17 +1,23 @@
 // POST /api/sandbox/runs/{runId}/replies — { inviteId, body, headers?, subject? } injects a creator reply.
 // Sandbox runs only (403 for live runs). Goes through exactly the same pipeline as a real email.
+// V5 A8: same claim and AI timeout as the tick. If the read isn't finished in about 40 s the reply stays
+// queued and the route answers 202 { ok: true, result: "queued" }; the next tick finishes it.
 
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
-import { invitations, runs } from "@/lib/db/schema";
+import { invitations, messages, runs } from "@/lib/db/schema";
 import { guarded, json } from "@/lib/http";
 import { ingestInbound } from "@/lib/jobs/inbound";
+import { maybeTick } from "@/lib/jobs/tick";
+
+const READ_WITHIN_MS = 35000;
 import { newId } from "@/lib/ids";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// V5 A7 (D67): 300 s is the Vercel maximum on Hobby with Fluid compute (the code never relies on it).
+export const maxDuration = 300;
 
 const Body = z.object({ inviteId: z.string().min(1), body: z.string().min(1).max(20000), headers: z.record(z.string(), z.string()).optional(), subject: z.string().max(500).optional() });
 
@@ -42,7 +48,22 @@ export const POST = guarded(async (req: Request, ctx: { params: Promise<{ runId:
     inReplyTo: null,
     references: [],
     receivedAt: new Date(),
-  }, { invitationId: inv.id });
+  }, { invitationId: inv.id, deadline: Date.now() + READ_WITHIN_MS });
+  const pending = res.status === "queued_for_ai" || res.status === "reading" || res.status === "to_read";
   const after = (await db.select().from(invitations).where(eq(invitations.id, inv.id)))[0];
+  if (pending) return json({ ok: true, result: "queued", messageId: res.messageId, invitation: { inviteId: after.inviteId, state: after.state, status: after.finalStatus ?? "PENDING", agreedFee: after.agreedFee } }, 202);
   return json({ ok: true, result: res.status, invitation: { inviteId: after.inviteId, state: after.state, status: after.finalStatus ?? "PENDING", agreedFee: after.agreedFee } });
+});
+
+/** GET ?messageId=… — where an injected reply is (V5 A8: the drawer waits on this after a 202). Nudges a tick. */
+export const GET = guarded(async (req: Request, ctx: { params: Promise<{ runId: string }> }) => {
+  const { runId } = await ctx.params;
+  const messageId = new URL(req.url).searchParams.get("messageId") ?? "";
+  const db = await getDb();
+  const run = (await db.select().from(runs).where(eq(runs.id, runId)))[0];
+  if (!run || run.mode !== "sandbox") return json({ error: "sandbox run not found" }, 404);
+  await maybeTick(db, runId);
+  const m = (await db.select({ status: messages.status }).from(messages).where(and(eq(messages.id, messageId), eq(messages.runId, runId))))[0];
+  if (!m) return json({ error: "message not found in this run" }, 404);
+  return json({ ok: true, status: m.status });
 });

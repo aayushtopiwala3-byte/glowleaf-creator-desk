@@ -26,7 +26,7 @@ export const openrouterCaller: ModelCaller = async (call) => {
         ],
         response_format: strict ? { type: "json_schema", json_schema: { name: "reply_reading", strict: true, schema: call.jsonSchema } } : { type: "json_object" },
       }),
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(call.timeoutMs ?? 20000),
     });
     return res;
   };

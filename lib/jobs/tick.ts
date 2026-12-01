@@ -2,7 +2,7 @@
 
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { invitations, messages, runs, scheduledReplies, settings as settingsTable, summaries, systemEvents } from "../db/schema";
+import { invitations, runs, scheduledReplies, settings as settingsTable, summaries, systemEvents } from "../db/schema";
 import { tick as engineTick } from "../engine/tick";
 import { summaryEmail } from "../email/templates";
 import { plainFee } from "../format";
@@ -11,7 +11,8 @@ import { getEnv } from "../env";
 import { applyDecision, rowToState } from "./apply";
 import { loadRunContext, runNow } from "./context";
 import { createOutbound, dispatch, type InvRow } from "./outbox";
-import { ingestInbound, processReply } from "./inbound";
+import { ingestInbound, readMessage, READ_AI_BUDGET_MS, recoverStuckReplies, repliesToRead } from "./inbound";
+import type { InboundEmail } from "../email/transport";
 
 const OPEN = ["INVITED", "COUNTERED", "CLARIFYING"];
 
@@ -132,12 +133,31 @@ export interface TickReport {
   source: string;
   polled: number;
   scheduledReplies: number;
+  /** V5 A2: replies read (AI or rules) this tick; `aiRetried` counts the ones that went back to the AI queue. */
+  read: number;
+  /** V5 A4: stuck replies re-queued / marked skipped_stale this tick. */
+  recovered: number;
+  skippedStale: number;
   aiRetried: number;
   transitions: number;
   summariesSent: number;
   dispatched: { sent: number; simulated: number; failed: number; left: number };
   errors: string[];
   ms: number;
+}
+
+/**
+ * V5 A1: store and match each polled email (no AI here), and mark its Gmail uid seen as soon as its row
+ * is committed. The "read replies" step answers them.
+ */
+export async function ingestPolled(db: DB, emails: (InboundEmail & { uid: number })[], markSeen: (uids: number[]) => Promise<void>): Promise<number> {
+  let n = 0;
+  for (const e of emails) {
+    await ingestInbound(db, e, { defer: true });
+    await markSeen([e.uid]);
+    n++;
+  }
+  return n;
 }
 
 async function pollIfDue(db: DB, source: string): Promise<number> {
@@ -155,13 +175,7 @@ async function pollIfDue(db: DB, source: string): Promise<number> {
   const p = await pollGmail(open.map((o) => o.id));
   let n = 0;
   try {
-    const done: number[] = [];
-    for (const e of p.emails) {
-      await ingestInbound(db, e);
-      done.push(e.uid);
-      n++;
-    }
-    await p.markSeen(done);
+    n = await ingestPolled(db, p.emails, p.markSeen);
   } finally {
     await p.close();
   }
@@ -169,9 +183,12 @@ async function pollIfDue(db: DB, source: string): Promise<number> {
   return n;
 }
 
-export async function runTick(db: DB, opts: { source: string; runId?: string } = { source: "manual" }): Promise<TickReport> {
+/** V5 A2: no new reply is started once this much of the tick has passed; the rest wait for the next tick. */
+export const READ_STEP_BUDGET_MS = 30000;
+
+export async function runTick(db: DB, opts: { source: string; runId?: string; readBudgetMs?: number; readAiBudgetMs?: number } = { source: "manual" }): Promise<TickReport> {
   const started = Date.now();
-  const report: TickReport = { source: opts.source, polled: 0, scheduledReplies: 0, aiRetried: 0, transitions: 0, summariesSent: 0, dispatched: { sent: 0, simulated: 0, failed: 0, left: 0 }, errors: [], ms: 0 };
+  const report: TickReport = { source: opts.source, polled: 0, scheduledReplies: 0, read: 0, recovered: 0, skippedStale: 0, aiRetried: 0, transitions: 0, summariesSent: 0, dispatched: { sent: 0, simulated: 0, failed: 0, left: 0 }, errors: [], ms: 0 };
   const step = async (name: string, fn: () => Promise<void>) => {
     try {
       await fn();
@@ -186,6 +203,19 @@ export async function runTick(db: DB, opts: { source: string; runId?: string } =
     report.polled = await pollIfDue(db, opts.source);
   });
 
+  await step("read replies", async () => {
+    const rec = await recoverStuckReplies(db);
+    report.recovered = rec.requeued;
+    report.skippedStale = rec.stale;
+    const budget = opts.readBudgetMs ?? READ_STEP_BUDGET_MS;
+    for (const id of await repliesToRead(db, 10)) {
+      if (Date.now() - started > budget) break;
+      const st = await readMessage(db, id, { deadline: Date.now() + (opts.readAiBudgetMs ?? READ_AI_BUDGET_MS) });
+      if (st === "queued_for_ai") report.aiRetried++;
+      else if (st !== "reading") report.read++;
+    }
+  });
+
   const active = await db
     .select({ id: runs.id, mode: runs.mode })
     .from(runs)
@@ -195,14 +225,6 @@ export async function runTick(db: DB, opts: { source: string; runId?: string } =
 
   await step("scheduled sandbox replies", async () => {
     for (const r of active.filter((x) => x.mode === "sandbox")) report.scheduledReplies += await scheduledFor(db, r.id);
-  });
-
-  await step("queued AI retries", async () => {
-    const q = await db.select({ id: messages.id }).from(messages).where(eq(messages.status, "queued_for_ai")).orderBy(asc(messages.createdAt)).limit(10);
-    for (const m of q) {
-      await processReply(db, m.id);
-      report.aiRetried++;
-    }
   });
 
   await step("timers and summaries", async () => {

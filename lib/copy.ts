@@ -310,6 +310,12 @@ export function deliveryTag(status: string, opts: { testAddress: boolean; practi
   return m[status] ?? "Received";
 }
 
+// ---- Replies waiting to be read (V5 A9) ----------------------------------------------------------------
+export const REPLY_WAITING = ["received", "to_read", "queued_for_ai", "reading"];
+export const READING_REPLY = "Reading this reply. We'll answer within a few minutes.";
+export const STALE_REPLY = "This reply came in while the app was down for more than two hours, so we didn't answer it. Reply to them yourself if needed.";
+export const READING_THEIR_REPLY = "Reading their reply…";
+
 // ---- Resolutions ---------------------------------------------------------------------------------------
 export function resolutionNote(decision: string, first: string, topic: string, summarySent: boolean): string {
   const did = decision === "approved" ? `You approved ${topic} and replied to ${first}.` : decision === "declined" ? `You declined ${topic} politely and replied to ${first}.` : decision === "dismissed" ? `You dismissed this for ${first}.` : `You chose to reply to ${first} yourself.`;

@@ -12,7 +12,7 @@ import { StatusPill } from "../ui";
 import { DecideButtons } from "../DecideButtons";
 import { WhyThisHappened } from "./WhyThisHappened";
 import { PracticeReply } from "./PracticeReply";
-import { deliveryTag, inviteBlockedSentence, resolutionNote, topicFromReason, WHY_TITLE } from "@/lib/copy";
+import { deliveryTag, inviteBlockedSentence, READING_REPLY, REPLY_WAITING, STALE_REPLY, resolutionNote, topicFromReason, WHY_TITLE } from "@/lib/copy";
 import { isReservedDomain } from "@/lib/email/reserved";
 import { PostDealTracker } from "./PostDealTracker";
 import { DrawerShell } from "./DrawerShell";
@@ -103,6 +103,12 @@ export function CreatorDrawer(props: {
                       {m.status === "ignored" ? " · auto-reply, ignored" : m.status === "late" ? " · after it was settled" : ""}
                     </div>
                     <p className="mt-1 whitespace-pre-wrap text-sm text-ink">{m.cleanedText || m.bodyText || "(empty reply)"}</p>
+                    {REPLY_WAITING.includes(m.status) && (
+                      <p className="mt-2 text-xs font-medium text-honey" data-testid="reply-reading">
+                        {READING_REPLY}
+                      </p>
+                    )}
+                    {m.status === "skipped_stale" && <p className="mt-2 text-xs text-ink-soft">{STALE_REPLY}</p>}
                   </div>
                 </li>
               );

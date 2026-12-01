@@ -131,6 +131,10 @@ export const messages = pgTable(
     firstAiAttemptAt: ts("first_ai_attempt_at"),
     /** V3: when the manager first opened this reply (Messages "unread"). */
     readAt: ts("read_at"),
+    /** V5 A2: when a worker claimed this inbound reply for reading (status "reading"). */
+    readingStartedAt: ts("reading_started_at"),
+    /** V5 A4: how many times a worker has claimed this reply for reading. */
+    readAttempts: integer("read_attempts").notNull().default(0),
     createdAt: ts("created_at").notNull(),
     sentAt: ts("sent_at"),
   },
@@ -151,7 +155,9 @@ export const replyReadings = pgTable("reply_readings", {
   createdAt: ts("created_at").notNull(),
 });
 
-export const decisions = pgTable("decisions", {
+export const decisions = pgTable(
+  "decisions",
+  {
   id: text("id").primaryKey(),
   runId: text("run_id").notNull(),
   invitationId: text("invitation_id").notNull(),
@@ -165,7 +171,10 @@ export const decisions = pgTable("decisions", {
   note: text("note"),
   messageId: text("message_id"),
   createdAt: ts("created_at").notNull(),
-});
+},
+// V5 A3 (D65): at most one decision per inbound message. Timer and manager decisions have no message_id (NULLs never collide).
+(t) => [uniqueIndex("decisions_message_unique").on(t.messageId)],
+);
 
 export const escalations = pgTable("escalations", {
   id: text("id").primaryKey(),
