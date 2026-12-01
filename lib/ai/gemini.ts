@@ -15,7 +15,7 @@ export interface ModelCall {
 export const AI_CALL_TIMEOUT_MS = 20000;
 
 /** V5 A6 (D66): thinking level for Gemini 3.x Flash. The model id never changes. */
-export type GeminiThinking = "minimal" | "low";
+export type GeminiThinking = "minimal" | "low" | "off";
 export const GEMINI_THINKING: GeminiThinking = "low";
 
 export interface ModelResult {
@@ -60,7 +60,7 @@ export const makeGeminiCaller = (thinking: GeminiThinking): ModelCaller => async
         responseMimeType: "application/json",
         responseJsonSchema: call.jsonSchema,
         ...(withTemperature ? { temperature: 0 } : {}),
-        thinkingConfig: is25 ? { thinkingBudget: 0 } : { thinkingLevel: thinking === "minimal" ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW },
+        thinkingConfig: is25 || thinking === "off" ? { thinkingBudget: 0 } : { thinkingLevel: thinking === "minimal" ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW },
         abortSignal: signal,
       },
     });

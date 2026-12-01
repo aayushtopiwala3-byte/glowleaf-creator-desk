@@ -44,12 +44,29 @@ export const GET = guarded(async (req: Request) => {
   // V5 A6: ?fresh=1 skips the AI cache and writes nothing (no cache rows, no call log) so latency can be
   // measured; ?thinking=minimal|low picks the Gemini thinking level; ?offset=&limit= take a slice of the set.
   const fresh = q.get("fresh") === "1";
+  const callLog: { provider: string; ms: number; ok: boolean; tokensIn?: number; tokensOut?: number; error?: string }[] = [];
   const thinking = q.get("thinking");
   const offset = Math.max(0, Number(q.get("offset") ?? 0) || 0);
   const limit = Math.max(1, Number(q.get("limit") ?? 1000) || 1000);
   const callers: ProviderCaller[] = modelCallers()
     .filter((c) => !only || c.provider === only)
-    .map((c) => (c.provider === "gemini" && (thinking === "minimal" || thinking === "low") ? { ...c, call: makeGeminiCaller(thinking) } : c));
+    .map((c) => (c.provider === "gemini" && (thinking === "minimal" || thinking === "low" || thinking === "off") ? { ...c, call: makeGeminiCaller(thinking) } : c))
+    // ?attempts=1 → one call per reply (no retries), so per-call latency is measured, not retry chains.
+    .map((c) => (q.get("attempts") ? { ...c, attempts: Math.max(1, Number(q.get("attempts")) || 1) } : c))
+    .map((c) => ({
+      ...c,
+      call: async (mc) => {
+        const t0 = Date.now();
+        try {
+          const r = await c.call(mc);
+          callLog.push({ provider: c.provider, ms: Date.now() - t0, ok: true, tokensIn: r.tokensIn, tokensOut: r.tokensOut });
+          return r;
+        } catch (e) {
+          callLog.push({ provider: c.provider, ms: Date.now() - t0, ok: false, error: String((e as Error).message ?? e).slice(0, 160) });
+          throw e;
+        }
+      },
+    }));
   if (!callers.length) return json({ error: "No AI provider configured (GEMINI_API_KEY / OPENROUTER_API_KEY), so the live AI eval cannot run. The rules-only reader is in use." }, 503);
   const db = await getDb();
   const started = Date.now();
@@ -119,6 +136,7 @@ export const GET = guarded(async (req: Request) => {
     fresh,
     thinking: thinking ?? "default",
     latencyMs: { n: sorted.length, p50: pct(50), p95: pct(95), max: sorted.at(-1) ?? null, all: latencies },
+    calls: callLog,
     model: callers.map((c) => `${c.provider}:${c.model}`).join(" → "),
     providers,
     n,
