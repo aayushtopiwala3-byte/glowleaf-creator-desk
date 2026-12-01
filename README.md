@@ -86,6 +86,8 @@ npx tsx scripts/contract.ts http://localhost:3200   # page contract: form, testi
 E2E_EMPTY=1 E2E_BASE_URL=http://localhost:3200 npx playwright test empty   # empty-state pages (fresh database first)
 E2E_BASE_URL=http://localhost:3200 npx playwright test                     # founder journeys, desktop + 375 px
 COPY_LINT_BASE_URL=http://localhost:3200 npx vitest run tests/copy-lint.test.ts   # no codes or system words on founder pages
+npx tsx scripts/reply-check.ts http://localhost:3200                    # V5: 6 replies at once, then round 2 — exactly one answer each
+npx tsx scripts/reply-check.ts http://localhost:3200 --late --advance   # V5: late reply → one acknowledgement + one manager notice
 ```
 
 The harness and contract scripts send `X-Creator-Desk-Source: test`, so any run they create is stored as automated test traffic and never appears on the founder's pages (D56).
@@ -94,7 +96,8 @@ The harness and contract scripts send `X-Creator-Desk-Source: test`, so any run 
 
 | Check | Result |
 |---|---|
-| Vitest (`npm test`: unit, golden, API contract, V3, V4) | 295 / 295 (19 files; the copy-lint crawler runs separately against a server) |
+| Vitest (`npm test`: unit, golden, API contract, V3, V4, V5) | 315 / 315 (20 files; the copy-lint crawler runs separately against a server) |
+| V5 reply check on production (`scripts/reply-check.ts`, practice mode, test-marked) | 6 replies fired at once: every one answered exactly once, slowest 88 s; round 2 slowest 91 s; 0 replies waiting afterwards. Late reply (closed by accept and by Advance): one acknowledgement + one manager notice, second late reply logged only |
 | Golden suite incl. kill criteria (`/evals`) | 93 / 93, all 6 kill criteria green |
 | API contract tests (`tests/contract/api.test.ts`) | 13 / 13 — exact keys and status codes for every endpoint; summary byte-identical to the email |
 | Page contract (`scripts/contract.ts`) | 36 / 36 on a fresh local server (V4: suites no longer run against production) |
