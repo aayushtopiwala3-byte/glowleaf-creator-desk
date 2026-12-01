@@ -3,10 +3,10 @@
 // V5 A8: same claim and AI timeout as the tick. If the read isn't finished in about 40 s the reply stays
 // queued and the route answers 202 { ok: true, result: "queued" }; the next tick finishes it.
 
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
-import { invitations, messages, runs } from "@/lib/db/schema";
+import { decisions, invitations, messages, runs } from "@/lib/db/schema";
 import { guarded, json } from "@/lib/http";
 import { ingestInbound } from "@/lib/jobs/inbound";
 import { maybeTick } from "@/lib/jobs/tick";
@@ -63,7 +63,16 @@ export const GET = guarded(async (req: Request, ctx: { params: Promise<{ runId: 
   const run = (await db.select().from(runs).where(eq(runs.id, runId)))[0];
   if (!run || run.mode !== "sandbox") return json({ error: "sandbox run not found" }, 404);
   await maybeTick(db, runId);
-  const m = (await db.select({ status: messages.status }).from(messages).where(and(eq(messages.id, messageId), eq(messages.runId, runId))))[0];
+  const m = (await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.runId, runId))))[0];
   if (!m) return json({ error: "message not found in this run" }, 404);
-  return json({ ok: true, status: m.status });
+  const d = await db.select({ ruleId: decisions.ruleId, toState: decisions.toState, at: decisions.createdAt }).from(decisions).where(eq(decisions.messageId, messageId));
+  // Emails to the creator created after this reply arrived (answers and any later timer emails), oldest first.
+  const after = m.invitationId
+    ? await db
+        .select({ kind: messages.kind, status: messages.status, at: messages.createdAt })
+        .from(messages)
+        .where(and(eq(messages.invitationId, m.invitationId), eq(messages.direction, "out"), gte(messages.createdAt, m.createdAt)))
+        .orderBy(asc(messages.createdAt))
+    : [];
+  return json({ ok: true, status: m.status, receivedAt: m.createdAt, readAttempts: m.readAttempts, decisions: d, emailsAfter: after });
 });
