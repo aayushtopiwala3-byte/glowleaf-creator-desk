@@ -4,6 +4,7 @@
 //
 //   npx tsx scripts/reply-check.ts https://glowleaf-creator-desk.vercel.app          # Part A (two rounds)
 //   npx tsx scripts/reply-check.ts https://glowleaf-creator-desk.vercel.app --late   # Part B (late reply)
+//   npx tsx scripts/reply-check.ts https://glowleaf-creator-desk.vercel.app --late --advance   # closed by Advance
 
 import "./test-source";
 import { book } from "../lib/evals/files";
@@ -60,19 +61,23 @@ const ANSWER_KINDS = ["counter", "clarification", "confirmation", "polite_no", "
 async function settle(runId: string, sent: Sent[]) {
   const until = Date.now() + WAIT_MS;
   let last: Record<string, Status> = {};
+  const doneAt: Record<string, number> = {};
   while (Date.now() < until) {
     last = Object.fromEntries(await Promise.all(sent.map(async (s) => [s.messageId, await getJson<Status>(`/api/sandbox/runs/${runId}/replies?messageId=${encodeURIComponent(s.messageId)}`)] as const)));
+    for (const s of sent) if (last[s.messageId]?.decisions?.length && !doneAt[s.messageId]) doneAt[s.messageId] = Date.now();
     if (sent.every((s) => last[s.messageId]?.decisions?.length >= 1)) break;
     await sleep(5000);
   }
   return sent.map((s) => {
     const st = last[s.messageId];
     const d = st?.decisions?.[0];
-    const decidedAt = d ? new Date(d.at).getTime() : null;
-    // Answers = creator emails written in the same transaction as this reply's decision.
-    const answers = d ? st.emailsAfter.filter((e) => ANSWER_KINDS.includes(e.kind) && Math.abs(new Date(e.at).getTime() - decidedAt!) < 5000) : [];
+    // Answers = creator emails created after this reply arrived (real time; practice decisions carry the
+    // practice clock, so their timestamps can't be compared). Each round is checked before the next is sent.
+    const answers = d ? st.emailsAfter.filter((e) => ANSWER_KINDS.includes(e.kind)) : [];
     const manager = d ? st.emailsAfter.filter((e) => e.kind === "escalation" || e.kind === "late_notice") : [];
-    return { ...s, status: st?.status, decisions: st?.decisions?.length ?? 0, rule: d?.ruleId ?? "-", toState: d?.toState ?? "-", answers: answers.map((a) => a.kind), manager: manager.map((m) => m.kind), secondsToAnswer: decidedAt ? Math.round((decidedAt - s.firedAt) / 100) / 10 : null, attempts: st?.readAttempts };
+    const firstOut = [...answers, ...manager].map((e) => new Date(e.at).getTime()).sort((a, b) => a - b)[0];
+    const answeredAt = firstOut ?? (d ? doneAt[s.messageId] : undefined);
+    return { ...s, status: st?.status, decisions: st?.decisions?.length ?? 0, rule: d?.ruleId ?? "-", toState: d?.toState ?? "-", answers: answers.map((a) => a.kind), manager: manager.map((m) => m.kind), secondsToAnswer: answeredAt ? Math.round((answeredAt - s.firedAt) / 100) / 10 : null, attempts: st?.readAttempts };
   });
 }
 
@@ -98,16 +103,27 @@ async function waiting() {
   if (LATE) {
     const runId = await upload(1);
     console.log(`Practice run ${runId}`);
-    const first = await fire(runId, "INV-901", "Yes, happy to do it!");
-    const r1 = await settle(runId, [first]);
-    print("Close the invitation (accept)", r1);
+    if (args.includes("--advance")) {
+      // Close it the way the spec says: "Advance" the practice clock until the invitation times out.
+      for (let k = 0; k < 10; k++) {
+        const st = (await getJson<{ invitations: { state: string }[] }>(`/api/runs/${runId}`)).invitations[0].state;
+        if (!["INVITED", "COUNTERED", "CLARIFYING"].includes(st)) break;
+        await fetch(`${BASE}/api/sandbox/runs/${runId}/advance`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ minutes: 5 }) });
+      }
+      const st = (await getJson<{ invitations: { state: string }[] }>(`/api/runs/${runId}`)).invitations[0].state;
+      console.log(`\nClosed with Advance → ${st}`);
+    } else {
+      const first = await fire(runId, "INV-901", "Yes, happy to do it!");
+      const r1 = await settle(runId, [first]);
+      print("Close the invitation (accept)", r1);
+    }
     const late1 = await fire(runId, "INV-901", "Actually, could we make it 13,000?");
     const r2 = await settle(runId, [late1]);
-    const ok2 = print("Late reply after it was confirmed", r2);
+    const ok2 = print("Late reply after it was closed", r2);
     const late2 = await fire(runId, "INV-901", "Just checking you got my last message?");
     const r3 = await settle(runId, [late2]);
     const ok3 = print("Second late reply (should be logged only)", r3);
-    console.log(`\nlate reply: ${r2[0].answers.join(",")} + ${r2[0].manager.join(",")}; second late reply: ${r3[0].answers.join(",") || "no email"}`);
+    console.log(`\nlate reply: ${r2[0].answers.join(",")} + ${r2[0].manager.join(",")}; second late reply: ${r3[0].answers.join(",") || "no email"} · drawer: ${BASE}/campaigns/${runId}?creator=INV-901`);
     process.exit(ok2 && ok3 && r2[0].answers.join() === "late_ack" && r3[0].answers.length === 0 ? 0 : 1);
   }
   const runId = await upload(6);
