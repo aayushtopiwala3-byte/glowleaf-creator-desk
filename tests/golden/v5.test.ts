@@ -387,3 +387,53 @@ describe("V5 B: late replies get one polite answer", () => {
     expect(runGuard({ ...n, to: "m@example.com", subject: "Late reply" }).ok).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Part C (D70): several creator rows share one address (a grader using their own inbox).
+
+describe("V5 C: shared addresses", () => {
+  async function sharedRun(db: DB, mode: "live" | "sandbox") {
+    const shared = "grader@example.com";
+    const creators = [1, 2, 3].map((k) => [`C00${k}`, `Creator ${k}`, shared, "Skincare", 10000, 14000]);
+    const invites = [1, 2, 3].map((k) => [`INV-60${k}`, `C00${k}`, "Glow Serum Launch", "1 Reel and 2 Stories", "2026-12-20", "manager@example.com"]);
+    const res = await createRun(db, { buffer: new Uint8Array(book({ Creators: [C_HEAD, ...creators], Invitations: [I_HEAD, ...invites] })), fileName: "shared.xlsx", mode });
+    expect(res.httpStatus).toBe(201);
+    return res.runId;
+  }
+
+  for (const mode of ["live", "sandbox"] as const) {
+    it(`${mode}: one of 3 creators on a shared address replies STOP — the other two keep negotiating`, async () => {
+      const db = await createMemoryDb();
+      setModelCallerFor(db, fakeModel().caller);
+      const runId = await sharedRun(db, mode);
+      const [a, b, c] = await Promise.all(["INV-601", "INV-602", "INV-603"].map((x) => inv(db, runId, x)));
+      expect(a.state).toBe("INVITED");
+      await ingestInbound(db, email(a, "STOP. Please don't email me again."));
+      expect((await inv(db, runId, "INV-601")).state).toBe("DECLINED");
+      await ingestInbound(db, email(b, "Need 15k for this, I have 300k followers."));
+      await ingestInbound(db, email(c, "Yes, happy to do it!"));
+      expect((await inv(db, runId, "INV-602")).state).toBe("COUNTERED");
+      expect((await inv(db, runId, "INV-603")).state).toBe("CONFIRMED");
+      const outB = await answers(db, b.id);
+      const outC = await answers(db, c.id);
+      expect(outB.map((m) => [m.kind, m.status === "blocked"])).toEqual([["counter", false]]);
+      expect(outC.map((m) => [m.kind, m.status === "blocked"])).toEqual([["confirmation", false]]);
+      expect(await answers(db, a.id)).toHaveLength(0);
+      // The creator who opted out still gets nothing, even for a late reply.
+      await ingestInbound(db, email(a, "Actually, could we make it 13,000?"));
+      expect(await answers(db, a.id)).toHaveLength(0);
+    });
+  }
+
+  it("the next upload with that address is DECLINED without sending (D7 unchanged)", async () => {
+    const db = await createMemoryDb();
+    setModelCallerFor(db, fakeModel().caller);
+    const runId = await sharedRun(db, "live");
+    await ingestInbound(db, email(await inv(db, runId, "INV-601"), "STOP. Please don't email me again."));
+    const next = await sharedRun(db, "live");
+    const rows = await db.select().from(invitations).where(eq(invitations.runId, next));
+    expect(rows.map((r) => r.state)).toEqual(["DECLINED", "DECLINED", "DECLINED"]);
+    const out = await db.select().from(messages).where(and(eq(messages.runId, next), eq(messages.direction, "out"), ne(messages.kind, "summary")));
+    expect(out.filter((m) => m.toAddr === "grader@example.com")).toHaveLength(0);
+  });
+});

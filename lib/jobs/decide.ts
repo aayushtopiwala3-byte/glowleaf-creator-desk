@@ -77,7 +77,7 @@ export async function decideEscalation(
       to: inv.creatorEmail,
       rendered: { subject, text: body, html: body.split(/\n{2,}/).map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")}</p>`).join("") },
       managerEmails: rc.managerEmails,
-      suppressed: await isSuppressed(tx, inv.creatorEmail, inv.runId),
+      suppressed: await isSuppressed(tx, inv.creatorEmail, inv.runId, inv),
       invitation: { row: inv, stateBefore: inv.state, agreedFee: inv.agreedFee, currentOffer: inv.currentOffer, counterAllowed: true, outboundCount: inv.outboundCount },
     });
     created = { messageId: res.messageId, blocked: res.blocked, reason: res.guard.blockedReason, ourMessageId: res.ourMessageId };

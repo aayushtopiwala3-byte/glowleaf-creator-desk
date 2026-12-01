@@ -3,7 +3,7 @@
 
 import { and, eq, isNull } from "drizzle-orm";
 import type { Exec } from "../db/client";
-import { decisions, escalations, invitations, runSuppression, runs, suppression } from "../db/schema";
+import { decisions, escalations, invitations, messages, runSuppression, runs, suppression } from "../db/schema";
 import type { Decision, ExtraType, InvitationState, LastAsked } from "../engine/types";
 import { isTerminal } from "../engine/types";
 import type { RunSettings } from "../settings-defaults";
@@ -62,14 +62,29 @@ export function invLink(runId: string, inviteId: string): string {
   return `${siteUrl()}/runs/${runId}/inv/${encodeURIComponent(inviteId)}`;
 }
 
-/** Globally suppressed (live opt-out), or opted out inside this run (sandbox, D36). */
-export async function isSuppressed(tx: Exec, email: string, runId?: string): Promise<boolean> {
+/**
+ * Globally suppressed (live opt-out), or opted out inside this run (sandbox, D36).
+ * V5 C (D70): when the address is shared by several creator rows, an opt-out stops its own invitation
+ * and every future upload, but another creator's invitation in the same run that already existed when
+ * the opt-out arrived carries on.
+ */
+export async function isSuppressed(tx: Exec, email: string, runId?: string, forInv?: { runId: string; creatorId: string; createdAt: Date }): Promise<boolean> {
   const e = email.toLowerCase();
-  const r = await tx.select({ id: suppression.id }).from(suppression).where(and(eq(suppression.email, e), isNull(suppression.liftedAt)));
-  if (r.length > 0) return true;
+  const r = await tx.select().from(suppression).where(and(eq(suppression.email, e), isNull(suppression.liftedAt)));
+  if (r.length > 0 && !(await sharedAddressExempt(tx, r[0], forInv))) return true;
   if (!runId) return false;
-  const rs = await tx.select({ id: runSuppression.id }).from(runSuppression).where(and(eq(runSuppression.runId, runId), eq(runSuppression.email, e)));
-  return rs.length > 0;
+  const rs = await tx.select().from(runSuppression).where(and(eq(runSuppression.runId, runId), eq(runSuppression.email, e)));
+  return rs.length > 0 && !(await sharedAddressExempt(tx, rs[0], forInv));
+}
+
+/** D70: the opt-out came from a different creator's invitation in the same run, after this one was created. */
+async function sharedAddressExempt(tx: Exec, s: { sourceMessageId: string | null; createdAt: Date }, forInv?: { runId: string; creatorId: string; createdAt: Date }): Promise<boolean> {
+  if (!forInv || !s.sourceMessageId) return false;
+  const src = (await tx.select({ invitationId: messages.invitationId }).from(messages).where(eq(messages.id, s.sourceMessageId)))[0];
+  if (!src?.invitationId) return false;
+  const from = (await tx.select({ runId: invitations.runId, creatorId: invitations.creatorId }).from(invitations).where(eq(invitations.id, src.invitationId)))[0];
+  if (!from) return false;
+  return from.runId === forInv.runId && from.creatorId !== forInv.creatorId && forInv.createdAt.getTime() < s.createdAt.getTime();
 }
 
 export interface ApplyContext {
@@ -104,7 +119,7 @@ export async function applyDecision(tx: Exec, row: InvRow, d: Decision, ctx: App
   let threadReferences = row.threadReferences;
   let guardBlocked: string | null = null;
   let lateReply = row.lateReply;
-  const suppressedNow = await isSuppressed(tx, row.creatorEmail, row.runId);
+  const suppressedNow = await isSuppressed(tx, row.creatorEmail, row.runId, row);
   const ic = invCtx(row);
 
   let lateAckAt = row.lateAckAt;
