@@ -52,7 +52,7 @@ export const POST = guarded(async (req: Request, ctx: { params: Promise<{ runId:
   const pending = res.status === "queued_for_ai" || res.status === "reading" || res.status === "to_read";
   const after = (await db.select().from(invitations).where(eq(invitations.id, inv.id)))[0];
   if (pending) return json({ ok: true, result: "queued", messageId: res.messageId, invitation: { inviteId: after.inviteId, state: after.state, status: after.finalStatus ?? "PENDING", agreedFee: after.agreedFee } }, 202);
-  return json({ ok: true, result: res.status, invitation: { inviteId: after.inviteId, state: after.state, status: after.finalStatus ?? "PENDING", agreedFee: after.agreedFee } });
+  return json({ ok: true, result: res.status, messageId: res.messageId, invitation: { inviteId: after.inviteId, state: after.state, status: after.finalStatus ?? "PENDING", agreedFee: after.agreedFee } });
 });
 
 /** GET ?messageId=… — where an injected reply is (V5 A8: the drawer waits on this after a 202). Nudges a tick. */
