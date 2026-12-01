@@ -151,14 +151,14 @@ export async function recoverStuckReplies(db: DB, now = new Date()): Promise<{ r
 }
 
 /** Replies waiting to be read, oldest first (the tick's read step takes up to `limit`). */
-export async function repliesToRead(db: DB, limit = 10): Promise<string[]> {
+export async function repliesToRead(db: DB, limit = 10): Promise<{ id: string; invitationId: string }[]> {
   const rows = await db
-    .select({ id: messages.id })
+    .select({ id: messages.id, invitationId: messages.invitationId })
     .from(messages)
     .where(and(eq(messages.direction, "in"), inArray(messages.status, ["to_read", "queued_for_ai"])))
     .orderBy(asc(messages.createdAt))
     .limit(limit);
-  return rows.map((r) => r.id);
+  return rows.map((r) => ({ id: r.id, invitationId: r.invitationId ?? r.id }));
 }
 
 function callersFor(db: DB): ProviderCaller[] {

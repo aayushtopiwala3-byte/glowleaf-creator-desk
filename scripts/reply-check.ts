@@ -49,7 +49,7 @@ async function upload(n: number): Promise<string> {
 
 async function fire(runId: string, inviteId: string, text: string): Promise<Sent> {
   const firedAt = Date.now();
-  const r = await fetch(`${BASE}/api/sandbox/runs/${runId}/replies`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ inviteId, body: text }) });
+  const r = await fetch(`${BASE}/api/sandbox/runs/${runId}/replies?detail=1`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ inviteId, body: text }) });
   const j = (await r.json()) as { result?: string; messageId?: string; error?: string };
   return { inviteId, text, code: r.status, ms: Date.now() - firedAt, result: j.result ?? j.error ?? "?", messageId: j.messageId ?? "", firedAt };
 }

@@ -185,6 +185,8 @@ async function pollIfDue(db: DB, source: string): Promise<number> {
 
 /** V5 A2: no new reply is started once this much of the tick has passed; the rest wait for the next tick. */
 export const READ_STEP_BUDGET_MS = 30000;
+/** D68: replies read in parallel within one tick (each from a different invitation). */
+export const READ_LANES = 3;
 
 export async function runTick(db: DB, opts: { source: string; runId?: string; readBudgetMs?: number; readAiBudgetMs?: number } = { source: "manual" }): Promise<TickReport> {
   const started = Date.now();
@@ -208,12 +210,24 @@ export async function runTick(db: DB, opts: { source: string; runId?: string; re
     report.recovered = rec.requeued;
     report.skippedStale = rec.stale;
     const budget = opts.readBudgetMs ?? READ_STEP_BUDGET_MS;
-    for (const id of await repliesToRead(db, 10)) {
-      if (Date.now() - started > budget) break;
-      const st = await readMessage(db, id, { deadline: Date.now() + (opts.readAiBudgetMs ?? READ_AI_BUDGET_MS) });
-      if (st === "queued_for_ai") report.aiRetried++;
-      else if (st !== "reading") report.read++;
+    // Oldest first; at most one reply per invitation per tick, so one creator's replies are always read in order.
+    const queue: string[] = [];
+    const seenInv = new Set<string>();
+    for (const r of await repliesToRead(db, 10)) {
+      if (seenInv.has(r.invitationId)) continue;
+      seenInv.add(r.invitationId);
+      queue.push(r.id);
     }
+    // D68: up to READ_LANES replies are read at once (different invitations never share a lock).
+    const lane = async () => {
+      for (let id = queue.shift(); id; id = queue.shift()) {
+        if (Date.now() - started > budget) return;
+        const st = await readMessage(db, id, { deadline: Date.now() + (opts.readAiBudgetMs ?? READ_AI_BUDGET_MS) });
+        if (st === "queued_for_ai") report.aiRetried++;
+        else if (st !== "reading") report.read++;
+      }
+    };
+    await Promise.all(Array.from({ length: READ_LANES }, lane));
   });
 
   const active = await db

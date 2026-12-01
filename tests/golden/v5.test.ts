@@ -182,7 +182,7 @@ describe("V5 A: every stored reply gets exactly one answer", () => {
     expect((await getHealth(db)).repliesWaiting).toBe(0);
   });
 
-  it("A1/A2: a poll of 5 matched emails with slow AI: no AI in the poll, all 5 marked seen, all answered within 3 ticks, no duplicates", async () => {
+  it("A1/A2: a poll of 5 matched emails with slow AI: no AI in the poll, all 5 marked seen, all answered within 3 ticks, no duplicates (3 read at once)", async () => {
     const m = fakeModel({ delayMs: 300 });
     const { db, runId } = await setup(5, m.caller, 1000);
     const rows = await Promise.all([1, 2, 3, 4, 5].map((k) => inv(db, runId, `INV-50${k}`)));
@@ -200,7 +200,7 @@ describe("V5 A: every stored reply gets exactly one answer", () => {
 
     let ticks = 0;
     for (; ticks < 3; ticks++) {
-      const t = await runTick(db, { source: "test", readBudgetMs: 650 });
+      const t = await runTick(db, { source: "test", readBudgetMs: 250 });
       expect(t.read).toBeLessThan(5); // the time budget leaves some for the next tick
       const left = await db.select().from(messages).where(and(eq(messages.direction, "in"), inArray(messages.status, ["to_read", "queued_for_ai", "reading"])));
       if (left.length === 0) break;
@@ -212,6 +212,23 @@ describe("V5 A: every stored reply gets exactly one answer", () => {
       expect(out[0].kind).toBe("confirmation");
     }
     expect(m.state.calls).toBe(5);
+  });
+
+  it("D68: two replies from the same creator in one tick are read one per tick, in the order they arrived", async () => {
+    const m = fakeModel({ delayMs: 50 });
+    const { db, runId } = await setup(1, m.caller);
+    const i = await inv(db, runId, "INV-501");
+    const first = await ingestInbound(db, { ...email(i, "Need 15k for this, I have 300k followers."), receivedAt: new Date(Date.now() - 1000) }, { defer: true });
+    const second = await ingestInbound(db, email(i, "Yes, happy to do it!"), { defer: true });
+    await runTick(db, { source: "test" });
+    const st = async (id: string) => (await db.select().from(messages).where(eq(messages.id, id)))[0].status;
+    expect(await st(first.messageId!)).toBe("processed");
+    expect(await st(second.messageId!)).toBe("to_read");
+    expect((await inv(db, runId, "INV-501")).state).toBe("COUNTERED");
+    await runTick(db, { source: "test" });
+    expect(await st(second.messageId!)).toBe("processed");
+    expect((await inv(db, runId, "INV-501")).state).toBe("CONFIRMED");
+    expect((await answers(db, i.id)).map((o) => o.kind)).toEqual(["counter", "confirmation"]);
   });
 
   it("A3: 'Need 15k' raced by two workers → COUNTERED, exactly one counter email, no polite no", async () => {
