@@ -19,3 +19,11 @@ export function followUpSubject(inviteId: string, campaign: string): string {
 export function escalationSubject(inviteId: string): string {
   return `ESCALATION [${headerSafe(inviteId)}]`;
 }
+
+/** V5 B: "[INV-001] Late reply from Riya Kapoor (Locked)". */
+export function lateNoticeSubjectPrefix(inviteId: string): string {
+  return `[${headerSafe(inviteId)}] Late reply from `;
+}
+export function lateNoticeSubject(inviteId: string, creatorName: string, statusWord: string): string {
+  return `${lateNoticeSubjectPrefix(inviteId)}${headerSafe(creatorName)} (${headerSafe(statusWord)})`;
+}

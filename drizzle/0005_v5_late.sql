@@ -1,0 +1,1 @@
+ALTER TABLE "invitations" ADD COLUMN "late_ack_at" timestamp with time zone;

@@ -9,7 +9,8 @@ import { readSignals, rulesReading } from "../reply/rulesReader";
 import { readReplyWithAi } from "../reply/aiReader";
 import { toEngineReply, verifyReading } from "../reply/checker";
 import type { Reading, ReaderKind, ReplyContext } from "../reply/types";
-import { decide } from "../engine/decide";
+import { decide, topicLabel } from "../engine/decide";
+import { formatInr } from "../format";
 import type { ModelCaller } from "../ai/gemini";
 import { modelCallers, type ProviderCaller } from "../ai/providers";
 import { getEnv } from "../env";
@@ -159,6 +160,18 @@ export async function repliesToRead(db: DB, limit = 10): Promise<{ id: string; i
     .orderBy(asc(messages.createdAt))
     .limit(limit);
   return rows.map((r) => ({ id: r.id, invitationId: r.invitationId ?? r.id }));
+}
+
+/** V5 B: one plain line for the manager's late-reply notice ("asked for ₹13,000", "no fee named"). */
+export function readLine(r: { fees: { value: number }[]; accept: boolean; decline: boolean; extraRequests: { type: string }[] }): string {
+  const parts: string[] = [];
+  if (r.fees.length === 1) parts.push(`asked for ${formatInr(r.fees[0].value)}`);
+  else if (r.fees.length > 1) parts.push(`named several amounts (${r.fees.map((f) => formatInr(f.value)).join(", ")})`);
+  else parts.push("no fee named");
+  if (r.extraRequests.length) parts.push(`asked about ${r.extraRequests.map((e) => topicLabel(e.type as Parameters<typeof topicLabel>[0])).join(", ")}`);
+  if (r.accept && !r.fees.length) parts.push("sounds like a yes");
+  else if (r.decline && !r.fees.length) parts.push("sounds like a no");
+  return parts.join("; ");
 }
 
 function callersFor(db: DB): ProviderCaller[] {
@@ -314,6 +327,8 @@ export async function processReply(db: DB, messageId: string, opts: { deadline?:
         reader,
         inputs: { offer: row.currentOffer, max: row.maxFee, standard: row.standardFee, fees: engineReply.fees, accept: engineReply.accept, decline: engineReply.decline, unclear: engineReply.unclearReason, extras: engineReply.extraRequests, optOut: engineReply.optOut, pressure: engineReply.pressure, readingId },
         now,
+        replyText: cleaned,
+        readLine: readLine(engineReply),
       });
       created = res.createdMessageIds;
       finalStatus = d.ruleId === "R-02" ? "ignored" : d.ruleId === "D13" ? "late" : "processed";

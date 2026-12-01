@@ -92,6 +92,8 @@ export const invitations = pgTable(
     outboundCount: integer("outbound_count").notNull().default(0),
     escalationReason: text("escalation_reason"),
     lateReply: boolean("late_reply").notNull().default(false),
+    /** V5 B (D69): when the one acknowledgement of a late reply was sent (null = never). */
+    lateAckAt: ts("late_ack_at"),
     bounced: boolean("bounced").notNull().default(false),
     lastOurMessageId: text("last_our_message_id"),
     threadReferences: text("thread_references"),

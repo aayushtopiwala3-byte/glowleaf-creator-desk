@@ -1,6 +1,6 @@
 // Scheduler tick (build prompt §5.3, §7.2). Idempotent: safe to run concurrently and repeatedly.
 
-import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import type { DB } from "../db/client";
 import { invitations, runs, scheduledReplies, settings as settingsTable, summaries, systemEvents } from "../db/schema";
 import { tick as engineTick } from "../engine/tick";
@@ -171,7 +171,11 @@ async function pollIfDue(db: DB, source: string): Promise<number> {
     .returning({ key: settingsTable.key });
   if (!claim.length) return 0;
   const { pollGmail } = await import("../email/gmail");
-  const open = await db.selectDistinct({ id: invitations.inviteId }).from(invitations).where(inArray(invitations.state, OPEN));
+  // Open invitations, plus ones closed in the last 7 days (V5 B: a late reply still gets one acknowledgement).
+  const open = await db
+    .selectDistinct({ id: invitations.inviteId })
+    .from(invitations)
+    .where(or(inArray(invitations.state, OPEN), gte(invitations.updatedAt, new Date(Date.now() - 7 * 86400000))));
   const p = await pollGmail(open.map((o) => o.id));
   let n = 0;
   try {

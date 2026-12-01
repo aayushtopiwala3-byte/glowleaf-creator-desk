@@ -181,7 +181,7 @@ export function ruleSentence(ruleId: string, first: string): string {
     "R-11": `No reply, so we sent one friendly nudge.`,
     "R-12": `Still no reply after the nudge, so we stopped.`,
     "R-13": `The campaign window closed before ${first} finished.`,
-    D13: `${first} wrote again after it was settled — we kept it for you and didn't reply automatically.`,
+    D13: `${first} wrote again after it was settled. Nothing changed; the first time, we thanked them once and told you.`,
     "V-28": `${first} opted out earlier, so we didn't email them.`,
     MANAGER: `Your decision.`,
   };
@@ -306,7 +306,7 @@ export function inviteBlockedSentence(reason: string | null | undefined, c: { na
 // ---- Delivery ------------------------------------------------------------------------------------------
 export function deliveryTag(status: string, opts: { testAddress: boolean; practice: boolean }): string {
   if (status === "simulated") return opts.practice || !opts.testAddress ? "Practice — not actually sent" : "Test address — shown here, not actually sent";
-  const m: Record<string, string> = { sent: "Sent", queued: "Sending…", sending: "Sending…", failed: "Couldn't send", blocked: "Held back by a safety check", bounced: "Bounced", processed: "Received", ignored: "Auto-reply, ignored", late: "Arrived after it was settled", received: "Received" };
+  const m: Record<string, string> = { sent: "Sent", queued: "Sending…", sending: "Sending…", failed: "Couldn't send", blocked: "Held back by a safety check", bounced: "Bounced", processed: "Received", ignored: "Auto-reply, ignored", late: "Arrived after it closed", received: "Received" };
   return m[status] ?? "Received";
 }
 
@@ -315,6 +315,9 @@ export const REPLY_WAITING = ["received", "to_read", "queued_for_ai", "reading"]
 export const READING_REPLY = "Reading this reply. We'll answer within a few minutes.";
 export const STALE_REPLY = "This reply came in while the app was down for more than two hours, so we didn't answer it. Reply to them yourself if needed.";
 export const READING_THEIR_REPLY = "Reading their reply…";
+/** V5 B (D69): a reply that arrived after the invitation closed. */
+export const LATE_REPLY_ACKED = "Replied after the campaign closed. We thanked them and told your manager.";
+export const LATE_REPLY = "Replied after the campaign closed.";
 
 // ---- Resolutions ---------------------------------------------------------------------------------------
 export function resolutionNote(decision: string, first: string, topic: string, summarySent: boolean): string {

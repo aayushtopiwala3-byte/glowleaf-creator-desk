@@ -28,6 +28,8 @@ export interface InvitationState {
   lastAsked: LastAsked;
   /** Kind of clarification we asked (fee = "what fee did you have in mind"). */
   agreedFee: number | null;
+  /** V5 B (D69): a late reply on this (closed) invitation has already been acknowledged. */
+  lateAckSent?: boolean;
 }
 
 export interface EngineSettings {
@@ -58,13 +60,15 @@ export interface EngineReply {
   clarifyAsk: "fee" | "confirm";
 }
 
-export type CreatorEmailKind = "counter" | "clarification" | "reminder" | "confirmation" | "polite_no" | "thanks" | "holding";
+export type CreatorEmailKind = "counter" | "clarification" | "reminder" | "confirmation" | "polite_no" | "thanks" | "holding" | "late_ack";
 
 export type Action =
   | { type: "send_creator"; kind: CreatorEmailKind; offer?: number; agreedFee?: number; clarifyAsk?: "fee" | "confirm"; waitingOn?: LastAsked; thanksVariant?: "decline" | "unclear"; topic?: ExtraType }
   | { type: "escalate"; category: ExtraType; quote: string; feeContext: string; feeAsk: number | null; holdingNoteSent: boolean }
   | { type: "suppress"; quote: string | null }
   | { type: "mark_late_reply" }
+  /** V5 B (D69): tell the manager about a late reply (once per invitation, with the creator's acknowledgement). */
+  | { type: "notify_manager"; kind: "late_notice" }
   | { type: "ignore"; reason: string };
 
 export type RuleId =

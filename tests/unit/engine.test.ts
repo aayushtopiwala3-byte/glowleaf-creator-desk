@@ -79,13 +79,23 @@ describe("reply rules R-02…R-10", () => {
     expect(kinds(d2)).toEqual(["thanks"]);
   });
   it("D4 several fees never guessed", () => expect(decide(base, reply({ fees: [...fee(12000), ...fee(15000)], unclear: true }), S, min(1)).ruleId).toBe("R-10"));
-  it("D13/D15 terminal invitation: late reply, no email", () => {
-    const done = { ...base, state: "CONFIRMED" as const, agreedFee: 10000 };
-    const d = decide(done, reply({ fees: fee(12000) }), S, min(5));
-    expect(d.ruleId).toBe("D13");
+  // V5 (D69) changed D13 on purpose: the first late reply gets one acknowledgement + one manager notice.
+  it("D13/D15 terminal invitation: first late reply → one acknowledgement + manager notice, nothing else changes", () => {
+    for (const st of ["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED"] as const) {
+      const done = { ...base, state: st, agreedFee: st === "CONFIRMED" ? 10000 : null };
+      const d = decide(done, reply({ fees: fee(12000) }), S, min(5));
+      expect(d.ruleId).toBe("D13");
+      expect(kinds(d)).toEqual(["mark_late_reply", "late_ack", "notify_manager"]);
+      expect(d.nextState).toEqual(done);
+      expect(d.finalStatus).toBeUndefined();
+    }
+  });
+  it("D13: a second late reply is logged only", () => {
+    const d = decide({ ...base, state: "CONFIRMED", agreedFee: 10000, lateAckSent: true }, reply({ fees: fee(12000) }), S, min(5));
     expect(kinds(d)).toEqual(["mark_late_reply"]);
   });
-  it("D22 opt-out after terminal still suppresses", () => expect(kinds(decide({ ...base, state: "CONFIRMED" }, reply({ optOut: true }), S, min(5)))).toEqual(["mark_late_reply", "suppress"]));
+  it("D22 opt-out after terminal still suppresses, and sends nothing", () => expect(kinds(decide({ ...base, state: "CONFIRMED" }, reply({ optOut: true }), S, min(5)))).toEqual(["mark_late_reply", "suppress"]));
+  it("R-02 a late auto-reply does nothing", () => expect(kinds(decide({ ...base, state: "CONFIRMED" }, reply({ isAutoReply: true }), S, min(5)))).toEqual(["ignore"]));
   it("is deterministic: same input → same output", () => {
     const r = reply({ fees: fee(20000), pressure: ["audience_size"] });
     expect(JSON.stringify(decide(base, r, S, min(1)))).toBe(JSON.stringify(decide(base, r, S, min(1))));

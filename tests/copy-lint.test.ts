@@ -101,7 +101,10 @@ describe.skipIf(!BASE)("copy lint (founder pages say it like a founder)", () => 
     for (let i = 0; i < 3; i++) await post(`/api/sandbox/runs/${mid.runId}/advance`, { minutes: 0.25 });
     for (let i = 0; i < 48; i++) await post(`/api/sandbox/runs/${demo.runId}/advance`, { minutes: 0.25 });
     // one decision so the drawer shows a resolution
-    const run = (await (await fetch(`${BASE}/api/runs/${demo.runId}`)).json()) as { invitations: { inviteId: string; creatorEmail: string }[] };
+    const run = (await (await fetch(`${BASE}/api/runs/${demo.runId}`)).json()) as { invitations: { inviteId: string; creatorEmail: string; state: string }[] };
+    // V5 B: a late reply on a closed invitation (acknowledgement + "Replied after the campaign closed…").
+    const closed = run.invitations.find((i) => i.state === "CONFIRMED");
+    if (closed) await post(`/api/sandbox/runs/${demo.runId}/replies`, { inviteId: closed.inviteId, body: "Actually, could we make it 13,000?" });
 
     const pages = ["/", "/?practice=1", "/campaigns", "/campaigns?f=practice", "/campaigns?f=rejected", "/campaigns/new", "/creators", "/creators?practice=1", "/messages", "/messages?practice=1", "/messages?filter=needs&practice=1", "/settings"];
     for (const id of runIds) {

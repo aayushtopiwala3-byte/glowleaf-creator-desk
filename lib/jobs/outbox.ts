@@ -32,6 +32,7 @@ export interface CreateOutboundArgs {
     currentOffer: number;
     counterAllowed: boolean;
     outboundCount: number;
+    lateAckSent?: boolean;
   };
 }
 
@@ -65,6 +66,7 @@ export async function createOutbound(tx: Exec, a: CreateOutboundArgs): Promise<C
           currentOffer: a.invitation.currentOffer,
           counterAllowed: a.invitation.counterAllowed,
           outboundCount: a.invitation.outboundCount,
+          lateAckSent: a.invitation.lateAckSent,
         }
       : undefined,
   });

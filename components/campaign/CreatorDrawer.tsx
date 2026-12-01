@@ -12,7 +12,7 @@ import { StatusPill } from "../ui";
 import { DecideButtons } from "../DecideButtons";
 import { WhyThisHappened } from "./WhyThisHappened";
 import { PracticeReply } from "./PracticeReply";
-import { deliveryTag, inviteBlockedSentence, READING_REPLY, REPLY_WAITING, STALE_REPLY, resolutionNote, topicFromReason, WHY_TITLE } from "@/lib/copy";
+import { deliveryTag, inviteBlockedSentence, LATE_REPLY, LATE_REPLY_ACKED, READING_REPLY, REPLY_WAITING, STALE_REPLY, resolutionNote, topicFromReason, WHY_TITLE } from "@/lib/copy";
 import { isReservedDomain } from "@/lib/email/reserved";
 import { PostDealTracker } from "./PostDealTracker";
 import { DrawerShell } from "./DrawerShell";
@@ -37,6 +37,8 @@ export function CreatorDrawer(props: {
   const status = founderStatus(inv, resolution);
   const first = inv.creatorName.split(" ")[0];
   const holdingNoteSent = msgs.some((m) => m.kind === "holding" && m.status !== "blocked" && m.status !== "failed");
+  const firstLateId = msgs.find((m) => m.direction === "in" && m.status === "late")?.id ?? null;
+  const lateAcked = msgs.some((m) => m.kind === "late_ack" && m.status !== "blocked" && m.status !== "failed");
   const story = storyFor(inv, decs, resolution ? { decision: resolution.decision, note: resolution.note ?? null } : null, { holdingNoteSent });
   const practice = run.mode === "sandbox";
   // §3: the invite itself was held because the file's own text named a fee above max.
@@ -100,7 +102,7 @@ export function CreatorDrawer(props: {
                   <div className="max-w-[85%] rounded-[18px] rounded-bl-md bg-paper px-4 py-3 shadow-sm ring-1 ring-line">
                     <div className="text-[11px] font-semibold text-ink-soft">
                       {first} · {istWhen(m.createdAt)}
-                      {m.status === "ignored" ? " · auto-reply, ignored" : m.status === "late" ? " · after it was settled" : ""}
+                      {m.status === "ignored" ? " · auto-reply, ignored" : ""}
                     </div>
                     <p className="mt-1 whitespace-pre-wrap text-sm text-ink">{m.cleanedText || m.bodyText || "(empty reply)"}</p>
                     {REPLY_WAITING.includes(m.status) && (
@@ -109,6 +111,11 @@ export function CreatorDrawer(props: {
                       </p>
                     )}
                     {m.status === "skipped_stale" && <p className="mt-2 text-xs text-ink-soft">{STALE_REPLY}</p>}
+                    {m.status === "late" && (
+                      <p className="mt-2 text-xs font-medium text-ink-soft" data-testid="late-reply-label">
+                        {m.id === firstLateId && lateAcked ? LATE_REPLY_ACKED : LATE_REPLY}
+                      </p>
+                    )}
                   </div>
                 </li>
               );

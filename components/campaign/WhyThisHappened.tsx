@@ -27,6 +27,8 @@ const KIND_WORDS: Record<string, string> = {
   holding: "Holding note (you'll reply personally)",
   decision_reply: "Your reply",
   escalation: "Email to you: needs your decision",
+  late_ack: "Thank-you after it closed",
+  late_notice: "Email to you: a late reply",
   summary: "Your summary",
 };
 

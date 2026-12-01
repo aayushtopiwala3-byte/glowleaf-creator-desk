@@ -15,6 +15,8 @@ import {
   counterEmail,
   escalationEmail,
   holdingEmail,
+  lateAckEmail,
+  lateNoticeEmail,
   politeNoEmail,
   reminderEmail,
   thanksEmail,
@@ -39,6 +41,7 @@ export function rowToState(r: InvRow): InvitationState {
     outboundCount: r.outboundCount,
     lastAsked: r.lastAsked as LastAsked,
     agreedFee: r.agreedFee,
+    lateAckSent: r.lateAckAt !== null && r.lateAckAt !== undefined,
   };
 }
 
@@ -81,6 +84,9 @@ export interface ApplyContext {
   inputs: Record<string, unknown>;
   actor?: "system" | "manager";
   now: Date;
+  /** V5 B: the creator's cleaned words and what we read, for the late-reply notice. */
+  replyText?: string;
+  readLine?: string;
 }
 
 export interface ApplyResult {
@@ -101,7 +107,21 @@ export async function applyDecision(tx: Exec, row: InvRow, d: Decision, ctx: App
   const suppressedNow = await isSuppressed(tx, row.creatorEmail, row.runId);
   const ic = invCtx(row);
 
+  let lateAckAt = row.lateAckAt;
+  let lateSkipped = false;
+  let lateAckSentNow = false;
   for (const a of d.actions) {
+    // V5 B: nothing at all goes out about a late reply from a suppressed address.
+    if (suppressedNow && ((a.type === "send_creator" && a.kind === "late_ack") || a.type === "notify_manager")) {
+      lateSkipped = true;
+      continue;
+    }
+    if (a.type === "notify_manager") {
+      const r = lateNoticeEmail(ic, { state: row.state, agreedFee: row.agreedFee, words: ctx.replyText ?? "", readLine: ctx.readLine ?? "no fee named", ackSent: lateAckSentNow, link: invLink(row.runId, row.inviteId) });
+      const m = await createOutbound(tx, { run: ctx.run, liveSending: ctx.settings.liveSending, senderName: ctx.brand.senderName, kind: "late_notice", to: row.managerEmail, rendered: r, managerEmails: ctx.managerEmails, invitation: { row, stateBefore, agreedFee: row.agreedFee, currentOffer: row.currentOffer, counterAllowed: true, outboundCount } });
+      created.push(m.messageId);
+      continue;
+    }
     if (a.type === "send_creator") {
       let rendered: Rendered;
       switch (a.kind) {
@@ -126,6 +146,9 @@ export async function applyDecision(tx: Exec, row: InvRow, d: Decision, ctx: App
         case "holding":
           rendered = holdingEmail(ctx.brand, ic, a.topic ?? "other");
           break;
+        case "late_ack":
+          rendered = lateAckEmail(ctx.brand, ic, row.state, row.agreedFee);
+          break;
       }
       const res = await createOutbound(tx, {
         run: ctx.run,
@@ -143,11 +166,16 @@ export async function applyDecision(tx: Exec, row: InvRow, d: Decision, ctx: App
           currentOffer: next.currentOffer,
           counterAllowed: ctx.settings.counterEnabled || next.counterUsed,
           outboundCount,
+          lateAckSent: !!row.lateAckAt,
         },
       });
       created.push(res.messageId);
       if (res.blocked) guardBlocked = res.guard.blockedReason;
       else {
+        if (a.kind === "late_ack") {
+          lateAckAt = ctx.now;
+          lateAckSentNow = true;
+        }
         outboundCount++;
         threadReferences = [threadReferences, lastOurMessageId].filter(Boolean).join(" ").trim() || null;
         lastOurMessageId = res.ourMessageId;
@@ -231,6 +259,7 @@ export async function applyDecision(tx: Exec, row: InvRow, d: Decision, ctx: App
         threadReferences,
         escalationReason,
         lateReply,
+        lateAckAt,
         lastActivityAt: ctx.now,
         updatedAt: new Date(),
       })
@@ -244,7 +273,11 @@ export async function applyDecision(tx: Exec, row: InvRow, d: Decision, ctx: App
       fromState: stateBefore,
       toState,
       inputs: { ...ctx.inputs, reader: ctx.reader },
-      explanation: guardBlocked ? `${d.explanation} The outbound guard then blocked an email (${guardBlocked}), so the invitation was ESCALATED to the manager.` : d.explanation,
+      explanation: guardBlocked
+        ? `${d.explanation} The outbound guard then blocked an email (${guardBlocked})${isTerminal(stateBefore as InvitationState["state"]) ? "; nothing else changed" : ", so the invitation was ESCALATED to the manager"}.`
+        : lateSkipped
+          ? `Reply arrived after the invitation was already ${stateBefore}. This address asked not to be emailed, so nothing was sent; nothing changed (D13, D22).`
+          : d.explanation,
       whatWouldChange: d.whatWouldChange ?? null,
       actor: ctx.actor ?? "system",
       messageId: ctx.messageId,

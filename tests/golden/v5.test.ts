@@ -11,6 +11,9 @@ import { ingestPolled, runTick } from "@/lib/jobs/tick";
 import { getHealth } from "@/lib/health";
 import { newId } from "@/lib/ids";
 import { book } from "@/lib/evals/files";
+import { maybeSendSummaries, tickRun } from "@/lib/jobs/tick";
+import { runGuard } from "@/lib/email/guard";
+import { runs, summaries, suppression, runSuppression } from "@/lib/db/schema";
 import type { ModelCaller } from "@/lib/ai/gemini";
 import type { Reading } from "@/lib/reply/types";
 import type { InboundEmail } from "@/lib/email/transport";
@@ -39,6 +42,9 @@ function fakeModel(opts: { delayMs?: number; hang?: boolean } = {}) {
     const text = (/<reply>\n([\s\S]*?)\n<\/reply>/.exec(call.prompt)?.[1] ?? "").trim();
     let r: Reading;
     if (text.startsWith("Yes")) r = reading({ intent: "accept", accepts_current_offer: true });
+    else if (text.startsWith("No thanks")) r = reading({ intent: "decline" });
+    else if (text.startsWith("Can we add exclusivity")) r = reading({ intent: "question", extra_requests: [{ type: "exclusivity", quote: "exclusivity" }] });
+    else if (text.startsWith("Actually, could we make it 13,000")) r = reading({ intent: "counter", fee_amounts: [{ value: 13000, quote: "13,000", firm: true }] });
     else if (text.startsWith("Need 15k")) r = reading({ intent: "counter", fee_amounts: [{ value: 15000, quote: "15k", firm: true }], pressure: ["audience_size"] });
     else r = reading({});
     return { text: JSON.stringify(r), tokensIn: 10, tokensOut: 10, model: "fake" };
@@ -49,14 +55,14 @@ function fakeModel(opts: { delayMs?: number; hang?: boolean } = {}) {
 const C_HEAD = ["creator_id", "name", "email", "niche", "standard_fee", "max_fee"];
 const I_HEAD = ["invite_id", "creator_id", "campaign", "deliverables", "post_deadline", "manager_email"];
 
-async function setup(n: number, model: ModelCaller, timeoutMs?: number): Promise<{ db: DB; runId: string }> {
+async function setup(n: number, model: ModelCaller, timeoutMs?: number, mode: "live" | "sandbox" = "live"): Promise<{ db: DB; runId: string }> {
   const db = await createMemoryDb();
   setModelCallerFor(db, model);
   if (timeoutMs) setAiTimeoutFor(db, timeoutMs);
   const creators = Array.from({ length: n }, (_, i) => [`C00${i + 1}`, `Creator ${i + 1}`, `creator${i + 1}@example.com`, "Skincare", 10000, 14000]);
   const invites = Array.from({ length: n }, (_, i) => [`INV-50${i + 1}`, `C00${i + 1}`, "Glow Serum Launch", "1 Reel and 2 Stories", "2026-12-20", "manager@example.com"]);
   const buf = book({ Creators: [C_HEAD, ...creators], Invitations: [I_HEAD, ...invites] });
-  const res = await createRun(db, { buffer: new Uint8Array(buf), fileName: "v5.xlsx", mode: "live" });
+  const res = await createRun(db, { buffer: new Uint8Array(buf), fileName: "v5.xlsx", mode });
   return { db, runId: res.runId };
 }
 
@@ -262,5 +268,122 @@ describe("V5 A: every stored reply gets exactly one answer", () => {
     await runTick(db, { source: "test" });
     expect((await db.select().from(messages).where(eq(messages.id, r.messageId!)))[0].status).toBe("processed");
     expect(await answers(db, i.id)).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Part B (D69): a reply to a closed invitation gets one polite acknowledgement and the manager one notice.
+
+async function emailsOut(db: DB, invitationId: string) {
+  return db.select().from(messages).where(and(eq(messages.invitationId, invitationId), eq(messages.direction, "out")));
+}
+const say = (db: DB, i: Awaited<ReturnType<typeof inv>>, text: string, extra: Partial<InboundEmail> = {}) => ingestInbound(db, { ...email(i, text), ...extra });
+
+async function closeAs(status: "CONFIRMED" | "DECLINED" | "NO_RESPONSE" | "ESCALATED") {
+  const { db, runId } = await setup(1, fakeModel().caller, undefined, status === "NO_RESPONSE" ? "sandbox" : "live");
+  const i0 = await inv(db, runId, "INV-501");
+  if (status === "CONFIRMED") await say(db, i0, "Yes, happy to do it!");
+  if (status === "DECLINED") await say(db, i0, "No thanks, not for me.");
+  if (status === "ESCALATED") await say(db, i0, "Can we add exclusivity to the deal?");
+  if (status === "NO_RESPONSE") {
+    for (let k = 1; k <= 6; k++) {
+      const r = (await db.select().from(runs).where(eq(runs.id, runId)))[0];
+      await db.update(runs).set({ sandboxClockOffsetMin: r.sandboxClockOffsetMin + 3 }).where(eq(runs.id, runId));
+      await tickRun(db, runId);
+    }
+  }
+  await maybeSendSummaries(db, runId);
+  const i = await inv(db, runId, "INV-501");
+  expect(i.state).toBe(status);
+  return { db, runId, i };
+}
+
+describe("V5 B: late replies get one polite answer", () => {
+  const WORD = { CONFIRMED: "Locked", DECLINED: "Passed", NO_RESPONSE: "No reply", ESCALATED: "Needs you" } as const;
+  for (const status of ["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED"] as const) {
+    it(`${status}: one acknowledgement to the creator, one notice to the manager; status, fee and summary unchanged`, async () => {
+      const { db, runId, i } = await closeAs(status);
+      const before = await emailsOut(db, i.id);
+      const summaryBefore = (await db.select().from(summaries).where(eq(summaries.runId, runId))).map((x) => x.body);
+      expect(summaryBefore).toHaveLength(1);
+
+      const r = await say(db, i, "Actually, could we make it 13,000?");
+      expect(r.status).toBe("late");
+      const after = await emailsOut(db, i.id);
+      const added = after.filter((m) => !before.some((b) => b.id === m.id));
+      expect(added.map((m) => m.kind).sort()).toEqual(["late_ack", "late_notice"]);
+      const ack = added.find((m) => m.kind === "late_ack")!;
+      const notice = added.find((m) => m.kind === "late_notice")!;
+      expect(ack.status).not.toBe("blocked");
+      expect(notice.status).not.toBe("blocked");
+      expect(ack.toAddr).toBe("creator1@example.com");
+      expect(ack.subject).toBe("[INV-501] Re: Collaboration invite: Glow Serum Launch");
+      expect(ack.bodyText).toContain("Hi Creator,");
+      expect(ack.bodyText).toContain("Warm regards");
+      expect(ack.bodyText).not.toContain("13,000");
+      if (status === "CONFIRMED") expect(ack.bodyText).toContain('Your collaboration on "Glow Serum Launch" is confirmed at ₹10,000 for 1 Reel and 2 Stories');
+      else expect(ack.bodyText).not.toMatch(/₹|\d{1,3},\d{3}/);
+      if (status === "ESCALATED") expect(ack.bodyText).toContain("Your message is with our brand manager, who is looking at your request");
+      if (status === "DECLINED" || status === "NO_RESPONSE") expect(ack.bodyText).toContain('Outreach for "Glow Serum Launch" has now closed');
+      expect(notice.toAddr).toBe("manager@example.com");
+      expect(notice.subject).toBe(`[INV-501] Late reply from Creator 1 (${WORD[status]})`);
+      expect(notice.bodyText).toContain('Their words: "Actually, could we make it 13,000?"');
+      expect(notice.bodyText).toContain("What we read: asked for ₹13,000");
+      expect(notice.bodyText).toContain("The campaign summary is unchanged. Reply to creator1@example.com directly if you want to reopen this.");
+
+      const now = await inv(db, runId, "INV-501");
+      expect(now.state).toBe(status);
+      expect(now.finalStatus).toBe(i.finalStatus);
+      expect(now.agreedFee).toBe(i.agreedFee);
+      expect(now.lateReply).toBe(true);
+      expect(now.lateAckAt).not.toBeNull();
+      await tickRun(db, runId);
+      await maybeSendSummaries(db, runId);
+      expect((await db.select().from(summaries).where(eq(summaries.runId, runId))).map((x) => x.body)).toEqual(summaryBefore);
+
+      // A second late reply: logged only.
+      const r2 = await say(db, i, "Just checking you got my last message?");
+      expect(r2.status).toBe("late");
+      expect(await emailsOut(db, i.id)).toHaveLength(after.length);
+    });
+  }
+
+  it("a late opt-out sends nothing and suppresses the address (D22 unchanged)", async () => {
+    const { db, i } = await closeAs("CONFIRMED");
+    const before = await emailsOut(db, i.id);
+    const r = await say(db, i, "Please stop emailing me.");
+    expect(r.status).toBe("late");
+    expect(await emailsOut(db, i.id)).toHaveLength(before.length);
+    expect(await db.select().from(suppression).where(eq(suppression.email, "creator1@example.com"))).toHaveLength(1);
+    // …and a later late reply from the suppressed address gets no acknowledgement either.
+    await say(db, i, "Actually, could we make it 13,000?");
+    expect(await emailsOut(db, i.id)).toHaveLength(before.length);
+    void runSuppression;
+  });
+
+  it("a late auto-reply does nothing", async () => {
+    const { db, i } = await closeAs("CONFIRMED");
+    const before = await emailsOut(db, i.id);
+    const r = await say(db, i, "I am out of office until Monday.", { subject: "Automatic reply: out of office", headers: { "auto-submitted": "auto-replied" } });
+    expect(r.status).toBe("ignored");
+    expect(await emailsOut(db, i.id)).toHaveLength(before.length);
+    expect((await inv(db, i.runId, "INV-501")).lateAckAt).toBeNull();
+  });
+
+  it("guard: late_ack only on a closed invitation, only once, and never above max", () => {
+    const g = { kind: "late_ack" as const, to: "c@example.com", subject: "[INV-501] Re: Collaboration invite: X", runStatus: "COMPLETE" as const, runMode: "live" as const, liveSending: true, managerEmails: ["m@example.com"], suppressed: false };
+    const invState = { inviteId: "INV-501", creatorEmail: "c@example.com", stateBefore: "CONFIRMED", standardFee: 10000, maxFee: 14000, agreedFee: 10000, currentOffer: 10000, counterAllowed: true, outboundCount: 2 };
+    expect(runGuard({ ...g, bodyText: "confirmed at ₹10,000", invitation: invState }).ok).toBe(true);
+    expect(runGuard({ ...g, bodyText: "confirmed at ₹15,000", invitation: invState }).ok).toBe(false);
+    expect(runGuard({ ...g, bodyText: "confirmed at ₹12,000", invitation: invState }).ok).toBe(false);
+    expect(runGuard({ ...g, bodyText: "thanks", invitation: { ...invState, lateAckSent: true } }).ok).toBe(false);
+    expect(runGuard({ ...g, bodyText: "thanks", invitation: { ...invState, stateBefore: "COUNTERED" } }).ok).toBe(false);
+    expect(runGuard({ ...g, bodyText: "thanks", suppressed: true, invitation: invState }).ok).toBe(false);
+    expect(runGuard({ ...g, bodyText: "thanks", invitation: { ...invState, outboundCount: 6 } }).ok).toBe(false);
+    // The manager notice goes only to a manager named in the file, with the late-reply subject.
+    const n = { ...g, kind: "late_notice" as const, bodyText: "asked for ₹50,000", invitation: invState };
+    expect(runGuard({ ...n, to: "m@example.com", subject: "[INV-501] Late reply from Riya Kapoor (Locked)" }).ok).toBe(true);
+    expect(runGuard({ ...n, to: "c@example.com", subject: "[INV-501] Late reply from Riya Kapoor (Locked)" }).ok).toBe(false);
+    expect(runGuard({ ...n, to: "m@example.com", subject: "Late reply" }).ok).toBe(false);
   });
 });

@@ -40,5 +40,6 @@ export const DDL: string[] = [
   "ALTER TABLE \"runs\" ADD COLUMN IF NOT EXISTS \"source\" text DEFAULT 'user' NOT NULL;",
   "ALTER TABLE \"messages\" ADD COLUMN IF NOT EXISTS \"reading_started_at\" timestamp with time zone;",
   "ALTER TABLE \"messages\" ADD COLUMN IF NOT EXISTS \"read_attempts\" integer DEFAULT 0 NOT NULL;",
-  "CREATE UNIQUE INDEX IF NOT EXISTS \"decisions_message_unique\" ON \"decisions\" USING btree (\"message_id\");"
+  "CREATE UNIQUE INDEX IF NOT EXISTS \"decisions_message_unique\" ON \"decisions\" USING btree (\"message_id\");",
+  "ALTER TABLE \"invitations\" ADD COLUMN IF NOT EXISTS \"late_ack_at\" timestamp with time zone;"
 ];

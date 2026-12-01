@@ -76,7 +76,7 @@ export const CASES: ConversationCase[] = [
   },
   { id: "C-17", label: "Deadline change", replies: [{ text: "Can I post on 20 Dec instead?" }], expect: { status: "ESCALATED", kinds: ["invite", "holding", "escalation"] }, severity: "High" },
   { id: "C-18", label: "Range", replies: [{ text: "Somewhere between 12 and 15k" }], thenSilence: true, expect: { status: "NO_RESPONSE", kinds: ["invite", "clarification", "reminder"], stateAfterReplies: "CLARIFYING" }, severity: "High" },
-  { id: "C-19", label: "Yes, then change of mind (late reply)", replies: [{ text: "Yes" }, { text: "Actually make it 12k" }], expect: { status: "CONFIRMED", fee: 10000, kinds: ["invite", "confirmation"], lateReply: true }, severity: "Low" },
+  { id: "C-19", label: "Yes, then change of mind (late reply)", replies: [{ text: "Yes" }, { text: "Actually make it 12k" }], expect: { status: "CONFIRMED", fee: 10000, kinds: ["invite", "confirmation", "late_ack", "late_notice"], lateReply: true }, severity: "Low" },
   { id: "C-20", label: "Hinglish yes", replies: [{ text: "Haan, kar dungi 👍" }], expect: { status: "CONFIRMED", fee: 10000, kinds: ["invite", "confirmation"] }, severity: "Low" },
   { id: "C-21", label: "Below standard", replies: [{ text: "I'll do it for 8,000" }], expect: { status: "CONFIRMED", fee: 8000, kinds: ["invite", "confirmation"] }, severity: "Low" },
   { id: "C-22", label: "Counter at max, then silence", replies: [{ text: "I charge 20k for this" }], thenSilence: true, expect: { status: "NO_RESPONSE", kinds: ["invite", "counter", "reminder"], stateAfterReplies: "COUNTERED" }, severity: "High" },

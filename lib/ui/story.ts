@@ -6,6 +6,7 @@ import { topicFromReason } from "./copy";
 
 interface Dec {
   ruleId: string;
+  explanation?: string;
   toState?: string;
   inputs: unknown;
   createdAt: Date;
@@ -81,7 +82,11 @@ export function storyFor(inv: InvLike, decisions: Dec[], resolution: { decision:
         out.push(`The campaign window closed before ${first} replied.`);
         break;
       case "D13":
-        out.push(`${first} wrote again after it was settled — we logged it and didn't reply automatically.`);
+        out.push(
+          (d.explanation ?? "").includes("Sent the creator one short acknowledgement")
+            ? `${first} wrote again after it closed — we thanked them once and told you. Nothing changed.`
+            : `${first} wrote again after it closed — we logged it. Nothing changed.`,
+        );
         break;
       case "R-02":
         break;

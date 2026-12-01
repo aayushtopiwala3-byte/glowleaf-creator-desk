@@ -40,14 +40,21 @@ export function decide(state: InvitationState, reply: EngineReply, settings: Eng
     return { nextState: s, actions: [{ type: "ignore", reason: "auto-reply / out-of-office" }], ruleId: "R-02", explanation: "Auto-reply or out-of-office message: ignored, not counted as a reply. Timers keep running." };
   }
 
-  // D13 / D15: first clear outcome locks the invitation.
+  // D13 / D15: first clear outcome locks the invitation. V5 (D69): the first late reply gets one polite
+  // acknowledgement and the manager one notice; status, agreed fee and summary never change.
   if (isTerminal(s.state)) {
     const actions: Decision["actions"] = [{ type: "mark_late_reply" }];
-    let explanation = `Reply arrived after the invitation was already ${s.state}. Logged and flagged as a late reply; no automatic email (D13, D15).`;
     if (reply.optOut) {
       actions.push({ type: "suppress", quote: reply.optOutQuote });
-      explanation += " The creator asked not to be emailed, so the address was added to the suppression list (D22).";
+      const explanation = `Reply arrived after the invitation was already ${s.state}. The creator asked not to be emailed, so the address was added to the suppression list and nothing was sent (D13, D22).`;
+      return { nextState: s, actions, ruleId: "D13", explanation };
     }
+    if (!s.lateAckSent) {
+      actions.push({ type: "send_creator", kind: "late_ack" }, { type: "notify_manager", kind: "late_notice" });
+      const explanation = `Reply arrived after the invitation was already ${s.state}. Nothing changes — status, agreed fee and summary stay as they are. Sent the creator one short acknowledgement (it neither agrees to nor refuses anything) and told the manager (D13, D15, D69).`;
+      return { nextState: s, actions, ruleId: "D13", explanation };
+    }
+    const explanation = `Reply arrived after the invitation was already ${s.state}. A late reply on this invitation was already acknowledged, so this one is logged only — no email (D13, D69).`;
     return { nextState: s, actions, ruleId: "D13", explanation };
   }
 

@@ -3,7 +3,7 @@
 
 import { findMoneyMentions } from "../roster/money";
 import { isReservedDomain } from "./reserved";
-import { ADMIN_ALERT_SUBJECT_PREFIX, DIGEST_SUBJECT_PREFIX, escalationSubject, REJECTION_SUBJECT, SUMMARY_SUBJECT } from "./subjects";
+import { ADMIN_ALERT_SUBJECT_PREFIX, DIGEST_SUBJECT_PREFIX, escalationSubject, lateNoticeSubjectPrefix, REJECTION_SUBJECT, SUMMARY_SUBJECT } from "./subjects";
 
 export type OutKind =
   | "invite" | "counter" | "clarification" | "reminder" | "confirmation" | "polite_no" | "thanks" | "holding"
@@ -11,9 +11,13 @@ export type OutKind =
   /** V3 §6.3: the manager's one-tap reply to an escalated creator (approve / decline politely). */
   | "decision_reply"
   /** V3 §6.5: the optional morning digest (manager mail, off by default). */
-  | "digest";
+  | "digest"
+  /** V5 B (D69): one polite acknowledgement of a reply that arrived after the invitation closed. */
+  | "late_ack"
+  /** V5 B (D69): the manager's notice of that late reply. */
+  | "late_notice";
 
-export const CREATOR_KINDS: OutKind[] = ["invite", "counter", "clarification", "reminder", "confirmation", "polite_no", "thanks", "holding", "decision_reply"];
+export const CREATOR_KINDS: OutKind[] = ["invite", "counter", "clarification", "reminder", "confirmation", "polite_no", "thanks", "holding", "decision_reply", "late_ack"];
 export const MAX_CREATOR_EMAILS = 6;
 
 export interface GuardInput {
@@ -39,6 +43,8 @@ export interface GuardInput {
     counterAllowed: boolean;
     /** Creator emails already created for this invitation (excluding this one). */
     outboundCount: number;
+    /** V5 B: a late reply on this invitation was already acknowledged. */
+    lateAckSent?: boolean;
   };
 }
 
@@ -67,7 +73,7 @@ const HOLDING_FORBIDDEN = [
 export function runGuard(g: GuardInput): GuardResult {
   const checks: GuardCheck[] = [];
   const isCreator = CREATOR_KINDS.includes(g.kind);
-  const isManagerMail = g.kind === "escalation" || g.kind === "summary" || g.kind === "rejection" || g.kind === "admin_alert" || g.kind === "digest";
+  const isManagerMail = g.kind === "escalation" || g.kind === "summary" || g.kind === "rejection" || g.kind === "admin_alert" || g.kind === "digest" || g.kind === "late_notice";
 
   // 1. Rejected runs may only send the rejection notice (to managers).
   checks.push({
@@ -91,6 +97,11 @@ export function runGuard(g: GuardInput): GuardResult {
     const inv = g.invitation;
     const pass = !!inv && inv.stateBefore === "ESCALATED";
     checks.push({ id: 3, name: "Invitation waiting on the manager", pass, detail: inv ? `state: ${inv.stateBefore}` : "no invitation" });
+  } else if (g.kind === "late_ack") {
+    // V5 B: the one email allowed on a closed invitation — once.
+    const inv = g.invitation;
+    const pass = !!inv && TERMINAL.includes(inv.stateBefore) && !inv.lateAckSent;
+    checks.push({ id: 3, name: "Late reply acknowledged once", pass, detail: !inv ? "no invitation" : !TERMINAL.includes(inv.stateBefore) ? `state ${inv.stateBefore}: the conversation is still open` : inv.lateAckSent ? "a late reply was already acknowledged" : `state ${inv.stateBefore}: first late reply` });
   } else if (isCreator) {
     const inv = g.invitation;
     const pass = !!inv && !TERMINAL.includes(inv.stateBefore);
@@ -108,6 +119,10 @@ export function runGuard(g: GuardInput): GuardResult {
     const want = escalationSubject(g.invitation?.inviteId ?? "?");
     subjectOk = g.subject === want;
     subjectDetail = subjectOk ? `exactly "${want}"` : `must be exactly "${want}"`;
+  } else if (g.kind === "late_notice") {
+    const want = lateNoticeSubjectPrefix(g.invitation?.inviteId ?? "?");
+    subjectOk = g.subject.startsWith(want) && !/[\r\n]/.test(g.subject);
+    subjectDetail = subjectOk ? `starts with "${want}"` : `must start with "${want}"`;
   } else if (g.kind === "summary") {
     subjectOk = g.subject === SUMMARY_SUBJECT;
     subjectDetail = subjectOk ? `exactly "${SUMMARY_SUBJECT}"` : `must be exactly "${SUMMARY_SUBJECT}"`;

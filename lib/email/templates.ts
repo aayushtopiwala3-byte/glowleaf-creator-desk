@@ -5,7 +5,7 @@ import { escapeHtml, formatDeadline, formatInr, formatIst } from "../format";
 import type { ExtraType, LastAsked } from "../engine/types";
 import type { Issue } from "../roster/types";
 import { describeIssue } from "../roster/parse";
-import { escalationSubject, followUpSubject, inviteSubject, REJECTION_SUBJECT, SUMMARY_SUBJECT } from "./subjects";
+import { escalationSubject, followUpSubject, inviteSubject, lateNoticeSubject, REJECTION_SUBJECT, SUMMARY_SUBJECT } from "./subjects";
 
 export interface Brand {
   name: string;
@@ -136,6 +136,43 @@ export function holdingEmail(b: Brand, i: InvCtx, topic: ExtraType): Rendered {
     sig(b),
   ].join("\n\n");
   return render(followUpSubject(i.inviteId, i.campaign), text);
+}
+
+/**
+ * V5 B (D69): the one acknowledgement of a reply that arrived after the invitation closed. Written here,
+ * never by AI. Only the CONFIRMED version names an amount (the agreed fee, ≤ max by construction); none
+ * agrees to or refuses anything new.
+ */
+export function lateAckEmail(b: Brand, i: InvCtx, state: string, agreedFee: number | null): Rendered {
+  const hi = `Hi ${firstName(i.creatorName)},`;
+  let line: string;
+  if (state === "CONFIRMED" && agreedFee !== null) {
+    line = `Thanks for your note. Your collaboration on "${i.campaign}" is confirmed at ${formatInr(agreedFee)} for ${i.deliverables}, posting by ${formatDeadline(i.postDeadline)}. I've passed your message to our brand manager, who will reply to you directly.`;
+  } else if (state === "ESCALATED") {
+    line = `Thanks. Your message is with our brand manager, who is looking at your request and will reply to you directly.`;
+  } else {
+    line = `Thanks for getting back to us. Outreach for "${i.campaign}" has now closed, so I can't change anything from here, but I've passed your message to our brand manager, who will get back to you if there's a way to work together.`;
+  }
+  return render(followUpSubject(i.inviteId, i.campaign), [hi, line, sig(b)].join("\n\n"));
+}
+
+export const LATE_STATUS_WORD: Record<string, string> = { CONFIRMED: "Locked", DECLINED: "Passed", NO_RESPONSE: "No reply", ESCALATED: "Needs you" };
+
+/** V5 B (D69): the manager's notice of a late reply. */
+export function lateNoticeEmail(i: InvCtx, n: { state: string; agreedFee: number | null; words: string; readLine: string; ackSent: boolean; link: string }): Rendered {
+  const word = LATE_STATUS_WORD[n.state] ?? n.state;
+  const words = n.words.trim().replace(/\s+/g, " ");
+  const quoted = words.length > 600 ? `${words.slice(0, 599)}…` : words;
+  const status = n.state === "CONFIRMED" && n.agreedFee !== null ? `${word} at ${formatInr(n.agreedFee)} (${n.state})` : `${word} (${n.state})`;
+  const text = [
+    `${i.creatorName} replied after this invitation was closed.`,
+    `Their words: "${quoted || "(empty reply)"}"`,
+    `What we read: ${n.readLine}\nCurrent status: ${status}`,
+    n.ackSent ? `We sent ${firstName(i.creatorName)} one short note saying their message is with you. Nothing else was agreed or refused.` : "",
+    `The campaign summary is unchanged. Reply to ${i.creatorEmail} directly if you want to reopen this.`,
+    `Open the invitation: ${n.link}`,
+  ].filter(Boolean);
+  return render(lateNoticeSubject(i.inviteId, i.creatorName, word), text.join("\n\n"));
 }
 
 export interface EscalationCtx {
